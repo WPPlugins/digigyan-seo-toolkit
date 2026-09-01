@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.6
+ * Version:     1.6.7
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.6' );
+define( 'SEOBULKKIT_VERSION', '1.6.7' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -425,9 +425,9 @@ function seobulkkit_tab_help( $active ) {
 		echo '<p>Replace or remove any URL from a CSV &mdash; works for <strong>anchor links</strong>, <strong>image src URLs</strong>, and <strong>media URLs</strong> wherever they appear: regular post/page content, Elementor templates, WordPress menus, and all post meta fields (Divi, Beaver Builder, WPBakery, ACF, featured images, and more). A header row is detected automatically.</p>';
 		echo '<p style="margin-bottom:4px;"><strong>CSV columns (names auto-detected, order flexible):</strong></p>';
 		echo '<ol style="margin-top:0;">';
-		echo '<li><strong>Page URL</strong> &ndash; the page where the link appears (used when scope is set to a single page).</li>';
-		echo '<li><strong>Broken Link</strong> &ndash; the existing/old link to find.</li>';
-		echo '<li><strong>Broken Link Suggestions</strong> &ndash; what to do with it:';
+		echo '<li><strong>Source URL</strong> &ndash; the page where the link appears (used when scope is set to a single page).</li>';
+		echo '<li><strong>Current URL</strong> &ndash; the existing/old link or image URL to find.</li>';
+		echo '<li><strong>Need to Replace With</strong> &ndash; what to do with it:';
 		echo '<ul style="list-style:disc;margin:6px 0 6px 22px;">';
 		echo '<li>A <strong>real URL</strong> &rarr; the link is replaced with that URL.</li>';
 		echo '<li><strong>Remove</strong> or <strong>Remove This URL</strong> or <strong>#</strong> &rarr; the link is removed (see removal mode below).</li>';
@@ -791,10 +791,11 @@ function seobulkkit_send_sample( $which ) {
 		fputcsv( $out, array( 'https://example.com/wp-content/uploads/2025/01/product-1024x768.jpg', 'Blue widget product on a white background' ) );
 		fputcsv( $out, array( 'https://example.com/wp-content/uploads/2025/01/logo.png', 'Brand company logo' ) );
 	} elseif ( $which === 'links' ) {
-		fputcsv( $out, array( 'Broken Link', 'Page URL', 'Broken Link Suggestions' ) );
-		fputcsv( $out, array( 'https://example.com/old-page/', 'https://example.com/', 'https://example.com/new-page/' ) );
-		fputcsv( $out, array( 'https://example.com/dead-link/', 'https://example.com/', 'Remove This URL' ) );
-		fputcsv( $out, array( 'https://example.com/leave-this-one/', 'https://example.com/', '' ) );
+		fputcsv( $out, array( 'Source URL', 'Current URL', 'Need to Replace With' ) );
+		fputcsv( $out, array( 'https://example.com/', 'https://example.com/old-page/', 'https://example.com/new-page/' ) );
+		fputcsv( $out, array( 'https://example.com/', 'https://example.com/dead-link/', 'Remove This URL' ) );
+		fputcsv( $out, array( 'https://example.com/', 'https://example.com/leave-this-one/', '' ) );
+		fputcsv( $out, array( 'https://example.com/', 'https://example.com/wp-content/uploads/old-image.jpg', 'https://example.com/wp-content/uploads/new-image.jpg' ) );
 	} elseif ( $which === 'anchor' ) {
 		fputcsv( $out, array( 'Page URL', 'Current Anchor Text', 'Current Hyperlink', 'New Anchor Text', 'New Hyperlink' ) );
 		fputcsv( $out, array( 'https://example.com/page/', 'buy now', 'https://example.com/contact/', '', 'https://example.com/shop/' ) );
@@ -4043,6 +4044,118 @@ function seobulkkit_lnk_sitewide_postmeta( $old_url, $new_url, &$count ) {
 	}
 }
 
+/**
+ * Search wp_options for option values containing $old_url and replace with $new_url.
+ * Handles serialized data (theme mods, widget data, plugin settings).
+ * Skips transients and site-transients to avoid bloat.
+ *
+ * @param string $old_url URL to find.
+ * @param string $new_url URL to replace with.
+ * @param int    &$count  Reference counter incremented per changed option row.
+ */
+function seobulkkit_lnk_sitewide_wp_options( $old_url, $new_url, &$count ) {
+	global $wpdb;
+	$seed = seobulkkit_lnk_like_seed( $old_url );
+	if ( '' === $seed ) {
+		return;
+	}
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+	$rows = $wpdb->get_results(
+		$wpdb->prepare(
+			"SELECT option_name, option_value FROM {$wpdb->options}
+			 WHERE option_name NOT LIKE %s
+			   AND option_name NOT LIKE %s
+			   AND option_value LIKE %s
+			 LIMIT 500",
+			'_transient_%',
+			'_site_transient_%',
+			'%' . $wpdb->esc_like( $seed ) . '%'
+		)
+	);
+	if ( ! $rows ) {
+		return;
+	}
+	$changed = 0;
+	foreach ( $rows as $row ) {
+		$new_val = seobulkkit_lnk_replace_in_meta_value( $row->option_value, $old_url, $new_url );
+		if ( $new_val === $row->option_value ) {
+			continue;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+		$wpdb->update(
+			$wpdb->options,
+			array( 'option_value' => $new_val ),
+			array( 'option_name' => $row->option_name ),
+			array( '%s' ),
+			array( '%s' )
+		);
+		wp_cache_delete( $row->option_name, 'options' );
+		$changed++;
+	}
+	if ( $changed > 0 ) {
+		$count += $changed;
+		seobulkkit_lnk_log_change( 'wp_options (theme mods / widgets / settings)', 0, $changed, 'wp_options table', admin_url( 'options.php' ), '' );
+	}
+}
+
+/**
+ * Return the attachment post ID for a given image URL, or 0 if not found.
+ * Tries attachment_url_to_postid() first, then falls back to a guid query.
+ *
+ * @param string $url Image URL.
+ * @return int Attachment post ID, or 0.
+ */
+function seobulkkit_lnk_attachment_id_from_url( $url ) {
+	$id = attachment_url_to_postid( $url );
+	if ( $id ) {
+		return (int) $id;
+	}
+	global $wpdb;
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation.
+	$id = (int) $wpdb->get_var(
+		$wpdb->prepare(
+			"SELECT ID FROM {$wpdb->posts} WHERE guid = %s AND post_type = 'attachment' LIMIT 1",
+			$url
+		)
+	);
+	return $id;
+}
+
+/**
+ * Swap _thumbnail_id (featured image) when replacing one image URL with another.
+ * Only acts when both URLs resolve to real Media Library attachments and their IDs differ.
+ * Works for any image — not just featured images, but any attachment-based thumbnail reference.
+ *
+ * @param string $old_url Old image URL.
+ * @param string $new_url New image URL.
+ * @param int    &$count  Reference counter incremented per updated post.
+ */
+function seobulkkit_lnk_thumbnail_id_replace( $old_url, $new_url, &$count ) {
+	if ( '' === $new_url ) {
+		return;
+	}
+	$old_id = seobulkkit_lnk_attachment_id_from_url( $old_url );
+	$new_id = seobulkkit_lnk_attachment_id_from_url( $new_url );
+	if ( ! $old_id || ! $new_id || $old_id === $new_id ) {
+		return;
+	}
+	global $wpdb;
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+	$post_ids = $wpdb->get_col(
+		$wpdb->prepare(
+			"SELECT post_id FROM {$wpdb->postmeta}
+			 WHERE meta_key = '_thumbnail_id' AND meta_value = %s",
+			(string) $old_id
+		)
+	);
+	foreach ( $post_ids as $pid ) {
+		update_post_meta( (int) $pid, '_thumbnail_id', (string) $new_id );
+		clean_post_cache( (int) $pid );
+		seobulkkit_lnk_log_change( 'Featured image (_thumbnail_id)', (int) $pid, 1 );
+		$count++;
+	}
+}
+
 /* ============================================================
  * 6. HANDLE CSV UPLOAD (creates the job)
  * ============================================================ */
@@ -4078,8 +4191,8 @@ function seobulkkit_lnk_handle_upload() {
 	}
 
 	// Detect header + column mapping.
-	$idx_page = 1; // defaults match the sample data order: A=old, B=page, C=suggestion
-	$idx_old  = 0;
+	$idx_page = 0; // defaults match the sample data order: A=source/page, B=current/old, C=replacement
+	$idx_old  = 1;
 	$idx_new  = 2;
 	$has_header = false;
 	$total      = 0;
@@ -4096,10 +4209,10 @@ function seobulkkit_lnk_handle_upload() {
 				$header_matched = false;
 				foreach ( $first as $i => $head ) {
 					$h = strtolower( trim( $head ) );
-					if ( strpos( $h, 'page' ) !== false ) {
+					if ( strpos( $h, 'page' ) !== false || strpos( $h, 'source' ) !== false ) {
 						$idx_page       = $i;
 						$header_matched = true;
-					} elseif ( strpos( $h, 'suggest' ) !== false || strpos( $h, 'new' ) !== false || strpos( $h, 'replace' ) !== false ) {
+					} elseif ( strpos( $h, 'suggest' ) !== false || strpos( $h, 'new' ) !== false || strpos( $h, 'replace' ) !== false || strpos( $h, 'need' ) !== false ) {
 						$idx_new        = $i;
 						$header_matched = true;
 					} elseif ( strpos( $h, 'broken' ) !== false || strpos( $h, 'old' ) !== false || strpos( $h, 'existing' ) !== false || strpos( $h, 'current' ) !== false ) {
@@ -4124,7 +4237,7 @@ function seobulkkit_lnk_handle_upload() {
 
 	if ( $has_header && empty( $header_matched ) ) {
 		wp_delete_file( $dest );
-		return 'There is nothing to update in Link Fix — this file has no recognised link columns (expected headers like "Old Link", "Broken URL", "New Link", "Suggested URL"). Please add the correct file or check the sample file.';
+		return 'There is nothing to update in Link Replace — this file has no recognised link columns (expected headers like "Current URL", "Source URL", "Need to Replace With"). Please check the sample file.';
 	}
 
 	$batch       = isset( $_POST['seobulkkit_lnk_batch'] ) ? max( 1, (int) $_POST['seobulkkit_lnk_batch'] ) : SEOBULKKIT_LNK_DEFAULT_BATCH;
@@ -4287,15 +4400,19 @@ add_action( 'wp_ajax_' . SEOBULKKIT_LNK_AJAX_ACTION, function () {
 			// Replace in all other post meta (Divi, Beaver Builder, WPBakery, ACF, etc.)
 			if ( $action === 'replace' ) {
 				$meta_changed += seobulkkit_lnk_postmeta_replace_one( $post_id, $old_url, $new_url );
+				// Swap featured image (_thumbnail_id) when replacing one image URL with another.
+				seobulkkit_lnk_thumbnail_id_replace( $old_url, $new_url, $meta_changed );
 			}
 		} else {
-			// Site-wide: every page/post, all Elementor data (incl. header/footer templates), menus, and post meta.
+			// Site-wide: every page/post, all Elementor data (incl. header/footer templates), menus, post meta, wp_options.
 			seobulkkit_lnk_sitewide_content( $old_url, $action, $new_url, $content_changed );
 			seobulkkit_lnk_sitewide_elementor( $old_url, $action, $new_url, $elementor_changed );
 			seobulkkit_lnk_sitewide_menus( $old_url, $action, $new_url, $menu_changed );
-			// Replace in all other post meta (any builder, ACF, custom fields)
+			// Replace in all other post meta, wp_options (theme mods, widgets, settings), and featured images.
 			if ( $action === 'replace' ) {
 				seobulkkit_lnk_sitewide_postmeta( $old_url, $new_url, $meta_changed );
+				seobulkkit_lnk_sitewide_wp_options( $old_url, $new_url, $meta_changed );
+				seobulkkit_lnk_thumbnail_id_replace( $old_url, $new_url, $meta_changed );
 			}
 		}
 
@@ -4454,7 +4571,7 @@ function seobulkkit_lnk_render_admin_page() {
 		</div>
 
 		<h2>Step 1: Upload CSV</h2>
-		<p style="color:#666;">Header names are auto-detected: <strong>Page URL</strong>, <strong>Broken Link</strong>, <strong>Broken Link Suggestions</strong>. A suggestion of <strong>Remove This URL</strong> (or just <code>#</code>) removes the link. A real URL replaces it. A <strong>blank</strong> suggestion is left unchanged (nothing happens to that row).</p>
+		<p style="color:#666;">Header names are auto-detected: <strong>Source URL</strong> (the page containing the link), <strong>Current URL</strong> (the old/broken link or image URL to find), <strong>Need to Replace With</strong> (the replacement). A value of <strong>Remove This URL</strong> (or just <code>#</code>) removes the link. A real URL replaces it. A <strong>blank</strong> is left unchanged (nothing happens to that row).</p>
 		<form method="post" enctype="multipart/form-data">
 			<?php wp_nonce_field( 'seobulkkit_lnk_upload', 'seobulkkit_lnk_upload_nonce' ); ?>
 			<p>

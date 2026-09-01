@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.6
+Stable tag: 1.6.7
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -30,9 +30,9 @@ Bulk-set image ALT text across your entire site. Updates the **Media Library** a
 **CSV columns:** Image URL, Alt Text
 
 = Link Replace =
-Replace or remove any URL across your site from a CSV — including broken anchor links, image `src` attributes, and media URLs stored in page builders, custom fields, and SEO plugin meta. Works on regular post/page content, **Elementor** templates, **WordPress menus**, and all postmeta fields (Divi, Beaver Builder, ACF, Yoast og:image, WooCommerce, and more).
+Replace or remove links across your site from a CSV. Works on regular post/page content, **Elementor** templates, and **WordPress menus**.
 
-* Replace a broken URL (link or image) with a new one.
+* Replace a broken URL with a new one.
 * Remove a link entirely (keep the visible text, or replace the href with `#`).
 * Fix links on a single page or **site-wide** in one pass.
 
@@ -68,7 +68,7 @@ Bulk-add JSON-LD schema markup by uploading a DOCX or CSV. The schema is stored 
 **CSV columns:** URL, Schema JSON (or a DOCX with a Page URL line followed by a JSON-LD script block)
 
 = Performance =
-Reduce the CSS and JS warnings flagged by SE Ranking and Semrush. **Minify** locally-hosted CSS and JS (originals are never modified — minified copies are cached and served in their place), and generate **browser-caching** and **GZIP/Brotli** `.htaccess` rules you can copy or apply in one click. Every optimization can be toggled off to restore the previous state.
+Reduce the CSS and JS warnings flagged by SE Ranking and Semrush. Generate **browser-caching** and **GZIP/Brotli** `.htaccess` rules you can copy or apply in one click, and defer non-critical JavaScript. Every optimization can be toggled off to restore the previous state.
 
 = General Features =
 * The CSV/DOCX tools run batched inside wp-admin with **pause/resume** support — safe for large sites and shared hosting.
@@ -109,9 +109,15 @@ No. The plugin is entirely admin-only.
 
 == Changelog ==
 
+= 1.6.7 =
+* Improved: Link Replace now also searches and replaces URLs in `wp_options` (theme mods, widget data, and plugin settings) when running site-wide.
+* Improved: Link Replace now swaps the featured image (`_thumbnail_id`) when both the old and new URLs resolve to Media Library attachments — covers any image, not just featured images.
+* Updated: Link Replace sample CSV now uses clearer column names: Source URL, Current URL, Need to Replace With — with an image URL example row included.
+* Fixed: Performance tab description no longer mentions CSS/JS minification (removed in v1.6.5).
+
 = 1.6.6 =
 * Added: Review nudge notice shown to admins after 1 day — links to the WordPress.org review page and is permanently dismissible.
-* Improved: Link Replace tab (formerly Link Fixer) now also searches and replaces URLs stored in post meta and wp_options, covering Divi, Beaver Builder, WPBakery, ACF, Yoast og:image, featured images, and any other builder or custom field — including image src URLs.
+* Improved: Link Replace tab (formerly Link Fixer) now also searches and replaces URLs stored in post meta, covering Divi, Beaver Builder, WPBakery, ACF, featured images, and any other builder or custom field.
 * Renamed: "Link Fixer" tab renamed to "Link Replace" to better reflect what it does.
 
 = 1.6.5 =
