@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.5
+ * Version:     1.6.6
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,58 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.5' );
+define( 'SEOBULKKIT_VERSION', '1.6.6' );
+
+/* ============================================================
+ * ACTIVATION — record install time for review nudge
+ * ============================================================ */
+register_activation_hook( __FILE__, function () {
+	if ( ! get_option( 'seobulkkit_activated_at' ) ) {
+		update_option( 'seobulkkit_activated_at', time(), false );
+	}
+} );
+
+/* ============================================================
+ * REVIEW NUDGE — shown in WP admin after 1 day, dismissible
+ * ============================================================ */
+add_action( 'admin_notices', function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	if ( get_option( 'seobulkkit_review_dismissed' ) ) {
+		return;
+	}
+	$activated_at = (int) get_option( 'seobulkkit_activated_at' );
+	if ( ! $activated_at || ( time() - $activated_at ) < DAY_IN_SECONDS ) {
+		return;
+	}
+	$review_url = 'https://wordpress.org/support/plugin/digigyan-seo-toolkit/reviews/#new-post';
+	$dismiss_url = wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_dismiss_review' ), 'seobulkkit_dismiss_review' );
+	?>
+	<div class="notice notice-info is-dismissible seobulkkit-review-notice" style="display:flex;align-items:center;gap:16px;padding:12px 16px;">
+		<span style="font-size:28px;line-height:1;" aria-hidden="true">&#11088;</span>
+		<div>
+			<p style="margin:0 0 6px;font-size:14px;">
+				<strong>Enjoying Digigyan SEO Toolkit?</strong> It would mean a lot if you took a moment to leave a review on WordPress.org.
+			</p>
+			<p style="margin:0;">
+				<a href="<?php echo esc_url( $review_url ); ?>" target="_blank" rel="noopener noreferrer" class="button button-primary" style="margin-right:8px;">&#9733; Leave a Review</a>
+				<a href="<?php echo esc_url( $dismiss_url ); ?>" style="color:#646970;font-size:13px;">I already did / don't ask again</a>
+			</p>
+		</div>
+	</div>
+	<?php
+} );
+
+add_action( 'admin_post_seobulkkit_dismiss_review', function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Permission denied.' );
+	}
+	check_admin_referer( 'seobulkkit_dismiss_review' );
+	update_option( 'seobulkkit_review_dismissed', true, false );
+	wp_safe_redirect( wp_get_referer() ?: admin_url() );
+	exit;
+} );
 
 /* ============================================================
  * SINGLE TABBED ADMIN PAGE (top-level menu: Digigyan SEO Toolkit)
@@ -40,7 +91,7 @@ function seobulkkit_render_page() {
 	if ( ! current_user_can( 'manage_options' ) ) {
 		return;
 	}
-	$tabs   = array( 'meta' => 'SEO Meta', 'alt' => 'Alt Text', 'links' => 'Link Fixer', 'anchor' => 'Anchor Text Fixer', 'h1' => 'H1 Fixer', 'fnr' => 'Find & Replace', 'canonical' => 'Canonical', 'schema' => 'Schema', 'perf' => 'Performance' );
+	$tabs   = array( 'meta' => 'SEO Meta', 'alt' => 'Alt Text', 'links' => 'Link Replace', 'anchor' => 'Anchor Text Fixer', 'h1' => 'H1 Fixer', 'fnr' => 'Find & Replace', 'canonical' => 'Canonical', 'schema' => 'Schema', 'perf' => 'Performance' );
 	$icons  = array( 'meta' => 'dashicons-edit-page', 'alt' => 'dashicons-format-image', 'links' => 'dashicons-admin-links', 'anchor' => 'dashicons-editor-insertmore', 'h1' => 'dashicons-heading', 'fnr' => 'dashicons-search', 'canonical' => 'dashicons-admin-site-alt3', 'schema' => 'dashicons-editor-code', 'perf' => 'dashicons-performance' );
 	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tab switcher; value is allowlisted against $tabs array.
 	$active = ( isset( $_GET['tab'] ) && isset( $tabs[ $_GET['tab'] ] ) ) ? sanitize_key( $_GET['tab'] ) : 'meta';
@@ -176,7 +227,7 @@ CSS;
 function seobulkkit_get_console_js() {
 	return <<<'JS'
 	/* Shared live-progress console used by every batch tool (Meta, Alt Text,
-	   Link Fixer, Anchor Text Fixer, H1 Fixer, Find & Replace, Canonical,
+	   Link Replace, Anchor Text Fixer, H1 Fixer, Find & Replace, Canonical,
 	   Schema): each tool's own batch-processing JS calls these instead of
 	   re-implementing console rendering, elapsed-time tracking, and copy. */
 	(function () {
@@ -370,8 +421,8 @@ function seobulkkit_tab_help( $active ) {
 		echo '<p style="margin-bottom:0;"><a href="' . esc_url( $sample( 'seobulkkit_sample_alt' ) ) . '" class="button button-secondary">Download sample CSV</a></p>';
 
 	} elseif ( $active === 'links' ) {
-		echo '<h2 style="margin-top:0;">Link Fixer &ndash; how it works</h2>';
-		echo '<p>Replace or remove links from a CSV. A header row is detected automatically.</p>';
+		echo '<h2 style="margin-top:0;">Link Replace &ndash; how it works</h2>';
+		echo '<p>Replace or remove any URL from a CSV &mdash; works for <strong>anchor links</strong>, <strong>image src URLs</strong>, and <strong>media URLs</strong> wherever they appear: regular post/page content, Elementor templates, WordPress menus, and all post meta fields (Divi, Beaver Builder, WPBakery, ACF, featured images, and more). A header row is detected automatically.</p>';
 		echo '<p style="margin-bottom:4px;"><strong>CSV columns (names auto-detected, order flexible):</strong></p>';
 		echo '<ol style="margin-top:0;">';
 		echo '<li><strong>Page URL</strong> &ndash; the page where the link appears (used when scope is set to a single page).</li>';
@@ -3848,6 +3899,151 @@ function seobulkkit_lnk_sitewide_menus( $old_url, $action, $new_url, &$count ) {
 }
 
 /* ============================================================
+ * POST META URL REPLACE (any page builder / ACF / custom fields)
+ * Handles plain text, serialized PHP, and raw JSON stored in meta.
+ * Skips Elementor meta (covered by the dedicated Elementor handler).
+ * ============================================================ */
+
+/**
+ * Recursively replaces $search with $replace inside any PHP value
+ * (string, array, object). Preserves keys; handles nested structures
+ * produced by Divi, Beaver Builder, WPBakery, ACF, etc.
+ *
+ * @param string $search  URL to find.
+ * @param string $replace URL to substitute.
+ * @param mixed  $data    Value to process (string|array|object|other).
+ * @return mixed Updated value, same type as input.
+ */
+function seobulkkit_lnk_recursive_replace( $search, $replace, $data ) {
+	if ( is_string( $data ) ) {
+		return str_replace( $search, $replace, $data );
+	}
+	if ( is_array( $data ) ) {
+		$out = array();
+		foreach ( $data as $k => $v ) {
+			$out[ seobulkkit_lnk_recursive_replace( $search, $replace, $k ) ] =
+				seobulkkit_lnk_recursive_replace( $search, $replace, $v );
+		}
+		return $out;
+	}
+	if ( is_object( $data ) ) {
+		foreach ( get_object_vars( $data ) as $k => $v ) {
+			$data->$k = seobulkkit_lnk_recursive_replace( $search, $replace, $v );
+		}
+		return $data;
+	}
+	return $data; // int, bool, null — unchanged
+}
+
+/**
+ * Replaces $old_url with $new_url in a single meta_value string.
+ * Correctly handles:
+ *   - Serialized PHP arrays/objects (re-serialized after replace so
+ *     string-length prefixes stay accurate)
+ *   - Plain strings and raw JSON (direct str_replace)
+ *
+ * @param string $value   Raw meta_value from the database.
+ * @param string $old_url URL to find.
+ * @param string $new_url URL to substitute.
+ * @return string Updated meta value, or original if unchanged.
+ */
+function seobulkkit_lnk_replace_in_meta_value( $value, $old_url, $new_url ) {
+	if ( strpos( $value, $old_url ) === false ) {
+		return $value; // fast path
+	}
+
+	// Serialized PHP — unserialize → recursive replace → re-serialize
+	// so string-length prefixes (s:XX:) remain correct after the swap.
+	// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize -- required to safely update serialized page-builder data.
+	$unserialized = @unserialize( $value );
+	if ( false !== $unserialized || 'b:0;' === $value ) {
+		$updated = seobulkkit_lnk_recursive_replace( $old_url, $new_url, $unserialized );
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- re-serializing after safe in-memory replace.
+		return serialize( $updated );
+	}
+
+	// Plain string / raw JSON — direct replace is safe.
+	return str_replace( $old_url, $new_url, $value );
+}
+
+/**
+ * Replaces $old_url with $new_url in all post meta rows for one post.
+ * Skips Elementor-specific meta keys (handled separately).
+ *
+ * @param int    $post_id  Post to process.
+ * @param string $old_url  URL to find.
+ * @param string $new_url  URL to substitute.
+ * @return int Number of meta rows updated.
+ */
+function seobulkkit_lnk_postmeta_replace_one( $post_id, $old_url, $new_url ) {
+	global $wpdb;
+	$seed = seobulkkit_lnk_like_seed( $old_url );
+	if ( '' === $seed ) {
+		return 0;
+	}
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+	$rows = $wpdb->get_results(
+		$wpdb->prepare(
+			"SELECT meta_id, meta_key, meta_value FROM {$wpdb->postmeta}
+			 WHERE post_id = %d
+			   AND meta_key NOT IN ('_elementor_data','_elementor_page_settings')
+			   AND meta_value LIKE %s",
+			$post_id,
+			'%' . $wpdb->esc_like( $seed ) . '%'
+		)
+	);
+	$updated = 0;
+	foreach ( $rows as $row ) {
+		$new_value = seobulkkit_lnk_replace_in_meta_value( $row->meta_value, $old_url, $new_url );
+		if ( $new_value !== $row->meta_value ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+			$wpdb->update(
+				$wpdb->postmeta,
+				array( 'meta_value' => $new_value ),
+				array( 'meta_id' => (int) $row->meta_id ),
+				array( '%s' ),
+				array( '%d' )
+			);
+			$updated++;
+		}
+	}
+	if ( $updated > 0 ) {
+		clean_post_cache( $post_id );
+		seobulkkit_lnk_log_change( 'Post meta', $post_id, $updated );
+	}
+	return $updated;
+}
+
+/**
+ * Site-wide version: finds every post that has $old_url in any meta value
+ * (excluding Elementor meta) and replaces it with $new_url.
+ *
+ * @param string $old_url URL to find.
+ * @param string $new_url URL to substitute.
+ * @param int    $count   Passed by reference; incremented by rows updated.
+ */
+function seobulkkit_lnk_sitewide_postmeta( $old_url, $new_url, &$count ) {
+	global $wpdb;
+	$seed = seobulkkit_lnk_like_seed( $old_url );
+	if ( '' === $seed ) {
+		return;
+	}
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+	$post_ids = $wpdb->get_col(
+		$wpdb->prepare(
+			"SELECT DISTINCT post_id FROM {$wpdb->postmeta}
+			 WHERE meta_key NOT IN ('_elementor_data','_elementor_page_settings')
+			   AND meta_value LIKE %s",
+			'%' . $wpdb->esc_like( $seed ) . '%'
+		)
+	);
+	foreach ( $post_ids as $pid ) {
+		$updated = seobulkkit_lnk_postmeta_replace_one( (int) $pid, $old_url, $new_url );
+		$count  += $updated;
+	}
+}
+
+/* ============================================================
  * 6. HANDLE CSV UPLOAD (creates the job)
  * ============================================================ */
 function seobulkkit_lnk_handle_upload() {
@@ -4061,6 +4257,7 @@ add_action( 'wp_ajax_' . SEOBULKKIT_LNK_AJAX_ACTION, function () {
 		$content_changed   = 0;
 		$elementor_changed = 0;
 		$menu_changed      = 0;
+		$meta_changed      = 0;
 
 		if ( $job['scope'] === 'page' ) {
 			$post_id = seobulkkit_lnk_resolve_page( $page_url );
@@ -4087,15 +4284,23 @@ add_action( 'wp_ajax_' . SEOBULKKIT_LNK_AJAX_ACTION, function () {
 				}
 			}
 			seobulkkit_lnk_elementor_one( $post_id, $old_url, $action, $new_url, $elementor_changed );
+			// Replace in all other post meta (Divi, Beaver Builder, WPBakery, ACF, etc.)
+			if ( $action === 'replace' ) {
+				$meta_changed += seobulkkit_lnk_postmeta_replace_one( $post_id, $old_url, $new_url );
+			}
 		} else {
-			// Site-wide: every page/post, all Elementor data (incl. header/footer templates), and menus.
+			// Site-wide: every page/post, all Elementor data (incl. header/footer templates), menus, and post meta.
 			seobulkkit_lnk_sitewide_content( $old_url, $action, $new_url, $content_changed );
 			seobulkkit_lnk_sitewide_elementor( $old_url, $action, $new_url, $elementor_changed );
 			seobulkkit_lnk_sitewide_menus( $old_url, $action, $new_url, $menu_changed );
+			// Replace in all other post meta (any builder, ACF, custom fields)
+			if ( $action === 'replace' ) {
+				seobulkkit_lnk_sitewide_postmeta( $old_url, $new_url, $meta_changed );
+			}
 		}
 
 		$changes       = isset( $GLOBALS['seobulkkit_lnk_change_log'] ) ? $GLOBALS['seobulkkit_lnk_change_log'] : array();
-		$total_changed = $content_changed + $elementor_changed + $menu_changed;
+		$total_changed = $content_changed + $elementor_changed + $menu_changed + $meta_changed;
 
 		if ( $total_changed === 0 || empty( $changes ) ) {
 			$job['not_found'][] = $old_url . ' (not found anywhere)';

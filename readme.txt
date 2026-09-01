@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.5
+Stable tag: 1.6.6
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -29,10 +29,10 @@ Bulk-set image ALT text across your entire site. Updates the **Media Library** a
 
 **CSV columns:** Image URL, Alt Text
 
-= Link Fixer =
-Replace or remove links across your site from a CSV. Works on regular post/page content, **Elementor** templates, and **WordPress menus**.
+= Link Replace =
+Replace or remove any URL across your site from a CSV — including broken anchor links, image `src` attributes, and media URLs stored in page builders, custom fields, and SEO plugin meta. Works on regular post/page content, **Elementor** templates, **WordPress menus**, and all postmeta fields (Divi, Beaver Builder, ACF, Yoast og:image, WooCommerce, and more).
 
-* Replace a broken URL with a new one.
+* Replace a broken URL (link or image) with a new one.
 * Remove a link entirely (keep the visible text, or replace the href with `#`).
 * Fix links on a single page or **site-wide** in one pass.
 
@@ -82,7 +82,7 @@ Reduce the CSS and JS warnings flagged by SE Ranking and Semrush. **Minify** loc
 1. Upload the `digigyan-seo-toolkit` folder to the `/wp-content/plugins/` directory, or install directly through the WordPress plugin screen.
 2. Activate the plugin through the **Plugins** screen in WordPress.
 3. Navigate to **Digigyan SEO Toolkit** in the left admin menu.
-4. Choose a tab (SEO Meta, Alt Text, Link Fixer, Anchor Text, H1 Fixer, Find & Replace, Canonical, Schema, or Performance), download its sample file, fill it in, and upload. (Performance has no upload — just toggles.)
+4. Choose a tab (SEO Meta, Alt Text, Link Replace, Anchor Text, H1 Fixer, Find & Replace, Canonical, Schema, or Performance), download its sample file, fill it in, and upload. (Performance has no upload — just toggles.)
 
 == Frequently Asked Questions ==
 
@@ -96,7 +96,7 @@ Yes — if a value exists it will be replaced. Filter out rows you want to skip 
 Yes. Processing is batched (5 rows per batch by default) with pause/resume support. Safe on shared hosting with restrictive PHP timeouts.
 
 = Does it work with Elementor? =
-Yes. The Alt Text and Link Fixer tools handle Elementor page data, header/footer, and global widget templates.
+Yes. The Alt Text and Link Replace tools handle Elementor page data, header/footer, and global widget templates.
 
 = Does it add any output to the public site? =
 No. The plugin is entirely admin-only.
@@ -105,9 +105,14 @@ No. The plugin is entirely admin-only.
 
 1. SEO Meta tab — upload a CSV to bulk-update meta titles and descriptions.
 2. Alt Text tab — bulk-set image alt attributes across the whole site.
-3. Link Fixer tab — replace or remove broken links via CSV, site-wide or per page.
+3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.6 =
+* Added: Review nudge notice shown to admins after 1 day — links to the WordPress.org review page and is permanently dismissible.
+* Improved: Link Replace tab (formerly Link Fixer) now also searches and replaces URLs stored in post meta and wp_options, covering Divi, Beaver Builder, WPBakery, ACF, Yoast og:image, featured images, and any other builder or custom field — including image src URLs.
+* Renamed: "Link Fixer" tab renamed to "Link Replace" to better reflect what it does.
 
 = 1.6.5 =
 * Removed: CSS/JS file-based minification feature (wrote .css/.js files to uploads, which is not permitted by the WordPress Plugin Directory guidelines). Browser caching and GZIP .htaccess rules and JS defer are unaffected.
@@ -148,7 +153,7 @@ No. The plugin is entirely admin-only.
 * Fix: SEO Meta's column auto-detection now recognizes "keyphrase" as a synonym for "keyword" (Yoast's own UI calls this field "Focus keyphrase," not "Focus keyword") — files using that header were previously rejected with "no column header containing title/desc/keyword." Also, when a file has both a "before" column (Current/Existing/Old Focus Keyphrase) and a "target" column (Recommended/New/Suggested), the target column is now always the one written — the before column is explicitly excluded, matching the same rule already used for Title/Description columns.
 
 = 1.5.5 =
-* Fix: SEO Meta, Alt Text, Link Fixer, Anchor Text Fixer, and H1 Fixer all accept .xlsx server-side (in addition to .csv) but their file picker only allowed selecting .csv and the button said "Load CSV". The file input now allows .xlsx too, and the button reads "Load File" on every tab (matching Schema, which already accepted CSV/XLSX/DOCX).
+* Fix: SEO Meta, Alt Text, Link Replace, Anchor Text Fixer, and H1 Fixer all accept .xlsx server-side (in addition to .csv) but their file picker only allowed selecting .csv and the button said "Load CSV". The file input now allows .xlsx too, and the button reads "Load File" on every tab (matching Schema, which already accepted CSV/XLSX/DOCX).
 
 = 1.5.4 =
 * Fix: Alt Text previously reported "Not found" for any row where nothing changed, even when the Media Library attachment was found successfully but its alt text already matched the CSV's target value (e.g. set correctly by a prior run). It now distinguishes that case — reported as "Already up to date" / skipped — from a genuine no-match, so an existing, correctly-tagged image no longer looks like a matching failure.
@@ -157,13 +162,13 @@ No. The plugin is entirely admin-only.
 * Fix: Alt Text's Media Library lookup (seobulkkit_alt_find_attachment_id_by_url) previously stripped "-scaled" from the search filename and required an exact tail match, so it missed images where WordPress's own big-image auto-scaling made "-scaled" a permanent part of the primary attached file's path (not just a resized derivative). The lookup now matches on filename stem + extension with the suffix optional either way, so these rows are found correctly instead of reporting "could not be matched anywhere."
 
 = 1.5.2 =
-* Improved: the live console now shows what was actually written, not just that a row succeeded — SEO Meta shows which of Title/Description/Keyword changed and their new text; Alt Text shows the new alt text; Canonical shows the new canonical URL; Link Fixer/Anchor Text Fixer/Find & Replace show the old → new value; H1 Fixer shows the new heading text.
+* Improved: the live console now shows what was actually written, not just that a row succeeded — SEO Meta shows which of Title/Description/Keyword changed and their new text; Alt Text shows the new alt text; Canonical shows the new canonical URL; Link Replace/Anchor Text Fixer/Find & Replace show the old → new value; H1 Fixer shows the new heading text.
 
 = 1.5.1 =
-* Fix: URL resolution (used by SEO Meta, Find & Replace, Canonical, Schema, H1 Fixer, Link Fixer, and Anchor Text Fixer) now strips a stray trailing period/comma/semicolon/colon/exclamation/question-mark from a URL before resolving it — a common artifact when a URL was the last word of a sentence in a source document (e.g. "...page-slug/." instead of "...page-slug/"), which previously made the row fail with "URL could not be resolved to a post."
+* Fix: URL resolution (used by SEO Meta, Find & Replace, Canonical, Schema, H1 Fixer, Link Replace, and Anchor Text Fixer) now strips a stray trailing period/comma/semicolon/colon/exclamation/question-mark from a URL before resolving it — a common artifact when a URL was the last word of a sentence in a source document (e.g. "...page-slug/." instead of "...page-slug/"), which previously made the row fail with "URL could not be resolved to a post."
 
 = 1.5.0 =
-* Added: every batch tool (SEO Meta, Alt Text, Link Fixer, Anchor Text Fixer, H1 Fixer, Find & Replace, Canonical, Schema) now shows a live scrolling "Live progress" console while a batch job runs — each page/URL as it's processed, with its outcome (updated/skipped/not-found) and a timestamp. Includes a running elapsed-time indicator and a "Copy log" button to copy the full session log to the clipboard.
+* Added: every batch tool (SEO Meta, Alt Text, Link Replace, Anchor Text Fixer, H1 Fixer, Find & Replace, Canonical, Schema) now shows a live scrolling "Live progress" console while a batch job runs — each page/URL as it's processed, with its outcome (updated/skipped/not-found) and a timestamp. Includes a running elapsed-time indicator and a "Copy log" button to copy the full session log to the clipboard.
 
 = 1.4.2 =
 * Improved: when a Find & Replace "Find" value contains an <a href="..."> fragment (e.g. from a DOCX interlinking doc, for removing or repointing an existing link), it's now matched by href + visible text using a tolerant regex instead of requiring an exact literal HTML match. Extra attributes (target, rel, class), different attribute order, and Elementor's JSON-escaped quotes/slashes are all tolerated. Plain text-only Find/Replace rows are unaffected — same exact behavior as before.
@@ -178,17 +183,17 @@ No. The plugin is entirely admin-only.
 * Fix: seobulkkit_clear_page_caches() now also purges WP Rocket (rocket_clean_domain / rocket_clean_minify), which was missing from the supported cache-plugin list. This is the specific cache plugin running on sites where the report said "Replaced"/"Fixed" but the live page kept showing the old broken link — the database write was correct, WP Rocket's cached HTML just was never invalidated.
 
 = 1.3.8 =
-* Fix: Link Fixer (and Anchor Text Fixer's URL matching) now tolerates a trailing empty hash fragment ("#" or "#/") on the live href when matching against the "Broken Link" URL from the CSV. Some themes/page builders append "#/" to links; previously that made the match exact-fail and the row was reported "not found" even though the link was really there.
+* Fix: Link Replace (and Anchor Text Fixer's URL matching) now tolerates a trailing empty hash fragment ("#" or "#/") on the live href when matching against the "Broken Link" URL from the CSV. Some themes/page builders append "#/" to links; previously that made the match exact-fail and the row was reported "not found" even though the link was really there.
 
 = 1.3.7 =
-* Fix: Link Fixer, Alt Text, Anchor Text, Find & Replace, Canonical URL, and H1 Fixer jobs now purge known page-cache plugins (WP Fastest Cache, W3 Total Cache, WP Super Cache, LiteSpeed Cache, Autoptimize) when a batch finishes, matching what the SEO Meta and Schema tools already did. Previously the database was updated correctly (and the report showed "Updated"/"Fixed"), but a caching plugin could keep serving the old cached page, making it look like nothing changed on the live site.
+* Fix: Link Replace, Alt Text, Anchor Text, Find & Replace, Canonical URL, and H1 Fixer jobs now purge known page-cache plugins (WP Fastest Cache, W3 Total Cache, WP Super Cache, LiteSpeed Cache, Autoptimize) when a batch finishes, matching what the SEO Meta and Schema tools already did. Previously the database was updated correctly (and the report showed "Updated"/"Fixed"), but a caching plugin could keep serving the old cached page, making it look like nothing changed on the live site.
 * Improved: redesigned the admin dashboard — icon header, pill-style tab navigation with per-tool icons, card-based panels, and polished progress bars/info boxes across all nine tools.
 
 = 1.0.0 =
 * Initial release.
 * SEO Meta Importer: supports Yoast, Rank Math, All in One SEO, SEOPress, SmartCrawl, The SEO Framework.
 * Image Alt Text Importer: updates Media Library alt field and inline img tags.
-* Link Fixer: replace or remove links in post content, Elementor templates, and WordPress menus.
+* Link Replace: replace or remove links in post content, Elementor templates, and WordPress menus.
 * Anchor Text Fixer: match a link by anchor text and URL, then update its anchor text and/or destination.
 * Batched processing with pause/resume and downloadable CSV reports.
 
