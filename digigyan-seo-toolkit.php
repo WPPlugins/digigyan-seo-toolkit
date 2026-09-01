@@ -1,0 +1,8794 @@
+<?php
+/**
+ * Plugin Name: Digigyan SEO Toolkit
+ * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
+ * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
+ * Version:     1.6.5
+ * Author:      vishaldmexpert
+ * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
+ * Text Domain: digigyan-seo-toolkit
+ * Requires at least: 5.6
+ * Tested up to: 7.1
+ * Requires PHP: 7.2
+ * License:     GPL-2.0-or-later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+// Keep in sync with the "Version:" header above — bump both together on every release.
+define( 'SEOBULKKIT_VERSION', '1.6.5' );
+
+/* ============================================================
+ * SINGLE TABBED ADMIN PAGE (top-level menu: Digigyan SEO Toolkit)
+ * ============================================================ */
+add_action( 'admin_menu', function () {
+	add_menu_page(
+		'Digigyan SEO Toolkit',
+		'Digigyan SEO Toolkit',
+		'manage_options',
+		'bulkseokit-tools',
+		'seobulkkit_render_page',
+		'dashicons-admin-tools',
+		58
+	);
+} );
+
+function seobulkkit_render_page() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	$tabs   = array( 'meta' => 'SEO Meta', 'alt' => 'Alt Text', 'links' => 'Link Fixer', 'anchor' => 'Anchor Text Fixer', 'h1' => 'H1 Fixer', 'fnr' => 'Find & Replace', 'canonical' => 'Canonical', 'schema' => 'Schema', 'perf' => 'Performance' );
+	$icons  = array( 'meta' => 'dashicons-edit-page', 'alt' => 'dashicons-format-image', 'links' => 'dashicons-admin-links', 'anchor' => 'dashicons-editor-insertmore', 'h1' => 'dashicons-heading', 'fnr' => 'dashicons-search', 'canonical' => 'dashicons-admin-site-alt3', 'schema' => 'dashicons-editor-code', 'perf' => 'dashicons-performance' );
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tab switcher; value is allowlisted against $tabs array.
+	$active = ( isset( $_GET['tab'] ) && isset( $tabs[ $_GET['tab'] ] ) ) ? sanitize_key( $_GET['tab'] ) : 'meta';
+
+	seobulkkit_print_dashboard_css();
+
+	echo '<div class="wrap sbk-wrap">';
+	echo '<div class="sbk-header">';
+	echo '<span class="dashicons dashicons-admin-tools sbk-header-icon" aria-hidden="true"></span>';
+	echo '<div><h1>Digigyan SEO Toolkit <span class="sbk-version">v' . esc_html( SEOBULKKIT_VERSION ) . '</span></h1><p class="sbk-header-sub">Bulk SEO utilities for meta data, links, headings, schema, and performance &mdash; all via CSV upload.</p></div>';
+	echo '</div>';
+
+	echo '<h2 class="nav-tab-wrapper sbk-tabs">';
+	foreach ( $tabs as $k => $label ) {
+		$url  = admin_url( 'admin.php?page=bulkseokit-tools&tab=' . $k );
+		$cls  = 'nav-tab' . ( $active === $k ? ' nav-tab-active' : '' );
+		$icon = isset( $icons[ $k ] ) ? $icons[ $k ] : 'dashicons-admin-generic';
+		echo '<a href="' . esc_url( $url ) . '" class="' . esc_attr( $cls ) . '"><span class="dashicons ' . esc_attr( $icon ) . '" aria-hidden="true"></span>' . esc_html( $label ) . '</a>';
+	}
+	echo '</h2>';
+	echo '<div class="sbk-panel">';
+	seobulkkit_tab_help( $active );
+	if ( $active === 'alt' ) {
+		seobulkkit_alt_render_admin_page();
+	} elseif ( $active === 'links' ) {
+		seobulkkit_lnk_render_admin_page();
+	} elseif ( $active === 'anchor' ) {
+		seobulkkit_anchor_render_admin_page();
+	} elseif ( $active === 'h1' ) {
+		seobulkkit_h1_render_admin_page();
+	} elseif ( $active === 'fnr' ) {
+		seobulkkit_fnr_render_admin_page();
+	} elseif ( $active === 'canonical' ) {
+		seobulkkit_canonical_render_admin_page();
+	} elseif ( $active === 'schema' ) {
+		seobulkkit_schema_render_admin_page();
+	} elseif ( $active === 'perf' ) {
+		seobulkkit_perf_render_admin_page();
+	} else {
+		seobulkkit_meta_render_admin_page();
+	}
+	echo '</div></div>';
+}
+
+/* ============================================================
+ * DASHBOARD LAYOUT / VISUAL POLISH
+ * CSS and shared console JS are registered via admin_enqueue_scripts
+ * so they go through the WordPress enqueue system properly.
+ * ============================================================ */
+
+/**
+ * Enqueue the dashboard CSS and shared console JS on the plugin admin page.
+ * Hooked to admin_enqueue_scripts so both assets reach the page <head> via
+ * the standard WordPress queue rather than being echo'd inline.
+ */
+add_action( 'admin_enqueue_scripts', 'seobulkkit_admin_enqueue_assets' );
+function seobulkkit_admin_enqueue_assets( $hook ) {
+	if ( 'toplevel_page_bulkseokit-tools' !== $hook ) {
+		return;
+	}
+	// Dashboard layout CSS — registered with no source file; content added inline.
+	wp_register_style( 'seobulkkit-admin', false, array(), SEOBULKKIT_VERSION );
+	wp_enqueue_style( 'seobulkkit-admin' );
+	wp_add_inline_style( 'seobulkkit-admin', seobulkkit_get_dashboard_css() );
+
+	// Shared console JS — registered in <head> (in_footer: false) so every
+	// tab's footer script can call seobulkkitConsole() and seobulkkitCopyConsole().
+	wp_register_script( 'seobulkkit-console', false, array(), SEOBULKKIT_VERSION, false );
+	wp_enqueue_script( 'seobulkkit-console' );
+	wp_add_inline_script( 'seobulkkit-console', seobulkkit_get_console_js() );
+}
+
+/** Returns the dashboard layout CSS string (no <style> tags). */
+function seobulkkit_get_dashboard_css() {
+	return <<<'CSS'
+	.sbk-wrap { max-width: 1180px; margin-right: 20px; }
+	.sbk-header { display: flex; align-items: center; gap: 14px; margin: 14px 0 18px; }
+	.sbk-header-icon { font-size: 34px; width: 34px; height: 34px; color: #2271b1; }
+	.sbk-header h1 { margin: 0; padding: 0; font-size: 23px; line-height: 1.3; }
+	.sbk-header-sub { margin: 4px 0 0; color: #646970; font-size: 13px; }
+	.sbk-version { font-size: 12px; font-weight: 500; color: #646970; background: #f0f0f1; border: 1px solid #dcdcde; border-radius: 10px; padding: 2px 9px; vertical-align: middle; margin-left: 6px; }
+
+	#wpbody-content .sbk-wrap h2.sbk-tabs.nav-tab-wrapper,
+	.sbk-tabs.nav-tab-wrapper {
+		display: flex; flex-wrap: wrap; gap: 4px;
+		background: #fff; border: 1px solid #e2e4e7 !important; border-radius: 10px;
+		padding: 6px; margin: 0 0 24px !important; box-shadow: 0 1px 2px rgba(0,0,0,.04);
+	}
+	.sbk-tabs.nav-tab-wrapper a.nav-tab {
+		display: inline-flex; align-items: center; gap: 6px;
+		border: none !important; background: transparent !important; box-shadow: none !important;
+		border-radius: 7px !important; margin: 0 !important; padding: 8px 14px !important;
+		font-weight: 500; font-size: 13px; color: #3c434a; line-height: 1.4;
+		transition: background .15s, color .15s;
+	}
+	.sbk-tabs.nav-tab-wrapper a.nav-tab .dashicons { font-size: 16px; width: 16px; height: 16px; }
+	.sbk-tabs.nav-tab-wrapper a.nav-tab:hover { background: #f0f6fc !important; color: #2271b1; }
+	.sbk-tabs.nav-tab-wrapper a.nav-tab-active,
+	.sbk-tabs.nav-tab-wrapper a.nav-tab-active:hover {
+		background: #2271b1 !important; color: #fff !important;
+	}
+
+	.sbk-panel {
+		background: #fff; border: 1px solid #e2e4e7; border-radius: 10px;
+		padding: 22px 26px 26px; box-shadow: 0 1px 3px rgba(0,0,0,.04);
+	}
+	.sbk-panel h2 { margin-top: 0; }
+	.sbk-panel > h2:first-child { margin-top: 0; }
+	.sbk-panel hr { border: none; border-top: 1px solid #eee; margin: 22px 0; }
+
+	/* the recurring "info card" (background:#fff;border:1px solid #ccd0d4...") boxes */
+	.sbk-panel div[style*="border:1px solid #ccd0d4"] {
+		border-radius: 8px !important;
+		border-color: #e2e4e7 !important;
+		box-shadow: 0 1px 2px rgba(0,0,0,.03);
+	}
+
+	/* progress bar tracks + fills, shared id/style pattern across every tool */
+	.sbk-panel div[style*="background:#e5e5e5"] { border-radius: 20px !important; }
+	.sbk-panel div[id$="-bar"] {
+		border-radius: 20px !important;
+		background-image: linear-gradient(90deg, #2271b1, #3f9de0) !important;
+	}
+
+	.sbk-panel .button { border-radius: 6px; }
+	.sbk-panel .button-primary { box-shadow: 0 1px 2px rgba(34,113,177,.35); }
+
+	.sbk-panel .notice { border-radius: 6px; }
+CSS;
+}
+
+/** Returns the shared live-progress console JS string (no <script> tags). */
+function seobulkkit_get_console_js() {
+	return <<<'JS'
+	/* Shared live-progress console used by every batch tool (Meta, Alt Text,
+	   Link Fixer, Anchor Text Fixer, H1 Fixer, Find & Replace, Canonical,
+	   Schema): each tool's own batch-processing JS calls these instead of
+	   re-implementing console rendering, elapsed-time tracking, and copy. */
+	(function () {
+		var STORE = {}; // containerId -> { startedAt, timerId }
+
+		function fmtElapsed( ms ) {
+			var s = Math.floor( ms / 1000 );
+			var m = Math.floor( s / 60 );
+			s = s % 60;
+			return m > 0 ? ( m + "m " + s + "s" ) : ( s + "s" );
+		}
+
+		function span( text, color ) {
+			var s = document.createElement("span");
+			if ( color ) { s.style.color = color; }
+			s.textContent = text;
+			return s;
+		}
+
+		function state( id ) {
+			if ( !STORE[ id ] ) { STORE[ id ] = { startedAt: null, timerId: null }; }
+			return STORE[ id ];
+		}
+
+		window.seobulkkitConsole = function ( containerId, elapsedId ) {
+			var el      = document.getElementById( containerId );
+			var elEl    = elapsedId ? document.getElementById( elapsedId ) : null;
+			var st      = state( containerId );
+			var COLORS  = { updated: "#4ec9b0", replaced: "#4ec9b0", removed: "#4ec9b0", skipped: "#dcdcaa", not_found: "#f48771" };
+
+			function ensureStarted() {
+				if ( !st.startedAt ) {
+					st.startedAt = Date.now();
+					if ( elEl && !st.timerId ) {
+						st.timerId = setInterval( function () {
+							elEl.textContent = "Elapsed: " + fmtElapsed( Date.now() - st.startedAt );
+						}, 1000 );
+					}
+				}
+			}
+
+			return {
+				log: function ( rows ) {
+					if ( !el || !rows || !rows.length ) { return; }
+					ensureStarted();
+					rows.forEach( function ( row ) {
+						var line  = document.createElement("div");
+						var color = COLORS[ row.status ] || "#d4d4d4";
+						line.appendChild( span( "[" + fmtElapsed( Date.now() - st.startedAt ) + "] ", "#858585" ) );
+						line.appendChild( span( "[" + row.status + "] ", "#6a9955" ) );
+						line.appendChild( span( row.url || "", color ) );
+						if ( row.msg ) { line.appendChild( document.createTextNode( " — " + row.msg ) ); }
+						el.appendChild( line );
+					} );
+					el.scrollTop = el.scrollHeight;
+				},
+				done: function ( msg ) {
+					if ( st.timerId ) { clearInterval( st.timerId ); st.timerId = null; }
+					var total = st.startedAt ? fmtElapsed( Date.now() - st.startedAt ) : "0s";
+					if ( elEl ) { elEl.textContent = "Elapsed: " + total + " (done)"; }
+					if ( el ) {
+						var line = document.createElement("div");
+						line.appendChild( span( ( msg || "Done." ) + " Total time: " + total, "#569cd6" ) );
+						el.appendChild( line );
+						el.scrollTop = el.scrollHeight;
+					}
+				}
+			};
+		};
+
+		window.seobulkkitCopyConsole = function ( containerId, btnEl ) {
+			var el = document.getElementById( containerId );
+			if ( !el ) { return; }
+
+			// Collect each child line separately so joining gives clean \n-separated text
+			// regardless of how innerText handles block elements across browsers/OS.
+			var lines = [];
+			el.childNodes.forEach( function ( child ) {
+				var t = ( child.innerText || child.textContent || "" ).replace( /[\r\n]+/g, " " ).trim();
+				if ( t ) { lines.push( t ); }
+			} );
+			var text = lines.length ? lines.join( "\n" ) : ( el.innerText || el.textContent || "" );
+
+			var label = btnEl.getAttribute( "data-orig-label" ) || btnEl.textContent;
+			btnEl.setAttribute( "data-orig-label", label );
+
+			function flash( msg ) {
+				btnEl.textContent = msg;
+				setTimeout( function () { btnEl.textContent = label; }, 2000 );
+			}
+
+			// textarea-based fallback: works in all browsers including WP admin
+			// contexts where the Clipboard API may be blocked or unavailable.
+			function legacyFallback() {
+				var ta = document.createElement( "textarea" );
+				ta.value = text;
+				ta.setAttribute( "readonly", "" );
+				ta.style.cssText = "position:fixed;top:0;left:0;width:2em;height:2em;" +
+					"padding:0;border:none;outline:none;box-shadow:none;background:transparent;opacity:0;";
+				document.body.appendChild( ta );
+				ta.focus();
+				ta.select();
+				ta.setSelectionRange( 0, ta.value.length ); // iOS
+				var ok = false;
+				try { ok = document.execCommand( "copy" ); } catch ( e ) { ok = false; }
+				document.body.removeChild( ta );
+				if ( ok ) {
+					flash( "Copied!" );
+				} else {
+					// Last resort: select the console text so the user can Ctrl+C manually.
+					if ( window.getSelection && document.createRange ) {
+						var range = document.createRange();
+						range.selectNodeContents( el );
+						var sel = window.getSelection();
+						sel.removeAllRanges();
+						sel.addRange( range );
+					}
+					flash( "Selected — Ctrl+C to copy" );
+				}
+			}
+
+			// Use the modern Clipboard API only when the page is confirmed secure
+			// (isSecureContext is a proper boolean true, not undefined/null).
+			if ( window.isSecureContext === true && navigator.clipboard && navigator.clipboard.writeText ) {
+				navigator.clipboard.writeText( text ).then(
+					function () { flash( "Copied!" ); },
+					legacyFallback
+				);
+			} else {
+				legacyFallback();
+			}
+		};
+	}());
+JS;
+}
+
+/**
+ * No-op stub kept for back-compat — CSS and JS are now enqueued via
+ * seobulkkit_admin_enqueue_assets() hooked to admin_enqueue_scripts.
+ */
+function seobulkkit_print_dashboard_css() {
+	// intentionally empty — see seobulkkit_admin_enqueue_assets()
+}
+
+/**
+ * Shorten a value for a one-line console/log message: collapse whitespace,
+ * truncate with an ellipsis so a long title/description/alt text doesn't
+ * blow out a single console line.
+ */
+function seobulkkit_console_snip( $str, $len = 60 ) {
+	$str = trim( preg_replace( '/\s+/', ' ', (string) $str ) );
+	if ( function_exists( 'mb_strlen' ) ) {
+		return ( mb_strlen( $str ) > $len ) ? ( mb_substr( $str, 0, $len ) . '…' ) : $str;
+	}
+	return ( strlen( $str ) > $len ) ? ( substr( $str, 0, $len ) . '…' ) : $str;
+}
+
+/**
+ * Echoes the standard "Live progress" console block: a header row with a
+ * Copy log button and an elapsed-time indicator, plus the console itself.
+ * $id is the tool prefix, e.g. 'meta' -> #seobulkkit-meta-console.
+ */
+function seobulkkit_print_console_block( $id ) {
+	$console_id  = 'seobulkkit-' . $id . '-console';
+	$elapsed_id  = 'seobulkkit-' . $id . '-elapsed';
+	echo '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:14px 0 4px;max-width:900px;">';
+	echo '<p style="font-weight:600;margin:0;">Live progress <span id="' . esc_attr( $elapsed_id ) . '" style="font-weight:400;color:#666;margin-left:8px;"></span></p>';
+	echo '<button type="button" class="button button-small" onclick="seobulkkitCopyConsole(' . wp_json_encode( $console_id ) . ', this)">Copy log</button>';
+	echo '</div>';
+	echo '<div id="' . esc_attr( $console_id ) . '" style="background:#1e1e1e;color:#d4d4d4;font-family:Consolas,Menlo,monospace;font-size:12px;line-height:1.6;padding:12px 14px;border-radius:6px;max-width:900px;height:260px;overflow-y:auto;white-space:pre-wrap;"></div>';
+}
+
+/* ============================================================
+ * PER-TAB INSTRUCTIONS + SAMPLE CSV BUTTON
+ * ============================================================ */
+function seobulkkit_tab_help( $active ) {
+	$sample = function ( $action ) {
+		return esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=' . $action ), 'seobulkkit_sample' ) );
+	};
+	echo '<div style="background:#fff;border:1px solid #ccd0d4;border-left:4px solid #2271b1;padding:14px 20px;margin:0 0 32px;border-radius:4px;max-width:900px;">';
+
+	if ( $active === 'alt' ) {
+		echo '<h2 style="margin-top:0;">Alt Text &ndash; how it works</h2>';
+		echo '<p>Bulk-set image ALT text across the whole site. For each image it updates the <strong>Media Library</strong> alt field and the <code>alt</code> on matching <code>&lt;img&gt;</code> tags <strong>anywhere</strong> in your page and post content. If an image already has alt text it is <strong>replaced</strong>; if it has none, alt is <strong>added</strong>.</p>';
+		echo '<p style="margin-bottom:4px;"><strong>CSV columns, in order:</strong></p>';
+		echo '<ol style="margin-top:0;">';
+		echo '<li><strong>Image URL</strong> &ndash; the full image URL. Size variants such as <code>-1024x768</code>, <code>-scaled</code> or edited copies are matched to the same image automatically.</li>';
+		echo '<li><strong>Alt Text</strong> &ndash; the text to apply. A blank alt cell is skipped (the image is left as-is).</li>';
+		echo '</ol>';
+		echo '<p>A header row is detected automatically. After it finishes, download the report to see exactly where each image was updated and its previous value, then clear your Elementor and page caches so the front end refreshes.</p>';
+		echo '<p style="margin-bottom:0;"><a href="' . esc_url( $sample( 'seobulkkit_sample_alt' ) ) . '" class="button button-secondary">Download sample CSV</a></p>';
+
+	} elseif ( $active === 'links' ) {
+		echo '<h2 style="margin-top:0;">Link Fixer &ndash; how it works</h2>';
+		echo '<p>Replace or remove links from a CSV. A header row is detected automatically.</p>';
+		echo '<p style="margin-bottom:4px;"><strong>CSV columns (names auto-detected, order flexible):</strong></p>';
+		echo '<ol style="margin-top:0;">';
+		echo '<li><strong>Page URL</strong> &ndash; the page where the link appears (used when scope is set to a single page).</li>';
+		echo '<li><strong>Broken Link</strong> &ndash; the existing/old link to find.</li>';
+		echo '<li><strong>Broken Link Suggestions</strong> &ndash; what to do with it:';
+		echo '<ul style="list-style:disc;margin:6px 0 6px 22px;">';
+		echo '<li>A <strong>real URL</strong> &rarr; the link is replaced with that URL.</li>';
+		echo '<li><strong>Remove</strong> or <strong>Remove This URL</strong> or <strong>#</strong> &rarr; the link is removed (see removal mode below).</li>';
+		echo '<li><strong>Blank</strong> &rarr; nothing happens to that row, the link is left unchanged.</li>';
+		echo '</ul></li>';
+		echo '</ol>';
+		echo '<p style="margin-bottom:4px;"><strong>The two options on this tab:</strong></p>';
+		echo '<ul style="list-style:disc;margin:0 0 8px 22px;">';
+		echo '<li><strong>Where to fix the links</strong> &ndash; <em>Only the page named in the CSV</em> (default) edits just that one page. <em>Entire site</em> also fixes the link in all content, Elementor header/footer and Mega Menu templates, and WordPress menus. Choose <em>Entire site</em> for menu, header or footer links.</li>';
+		echo '<li><strong>When a row says Remove</strong> &ndash; <em>Replace the link with #</em> (default) keeps it clickable but harmless. <em>Remove the link, keep the visible text</em> deletes the hyperlink and leaves the words. Note: unwrap only applies inside normal content; inside Elementor and menus a removal always becomes <code>#</code>.</li>';
+		echo '</ul>';
+		echo '<p>The report logs every change on its own line: where it was (page, Elementor template, or which menu), the item title, an edit link, and the old &rarr; new URL. Clear caches afterwards.</p>';
+		echo '<p style="margin-bottom:0;"><a href="' . esc_url( $sample( 'seobulkkit_sample_links' ) ) . '" class="button button-secondary">Download sample CSV</a></p>';
+
+	} elseif ( $active === 'anchor' ) {
+		echo '<h2 style="margin-top:0;">Anchor Text Fixer &ndash; how it works</h2>';
+		echo '<p>Finds a specific link by matching <strong>both</strong> the visible anchor text and the current URL. Only that one exact link is changed &mdash; other uses of the same URL or same text elsewhere on the page are left untouched.</p>';
+		echo '<p style="margin-bottom:4px;"><strong>CSV columns (header names auto-detected, order flexible):</strong></p>';
+		echo '<ol style="margin-top:0;">';
+		echo '<li><strong>Page URL</strong> &ndash; the page where the link lives.</li>';
+		echo '<li><strong>Current Anchor Text</strong> &ndash; the visible text of the specific link to find (case-insensitive).</li>';
+		echo '<li><strong>Current Hyperlink</strong> &ndash; the current href of that link. Used together with anchor text to pinpoint the exact link.</li>';
+		echo '<li><strong>New Anchor Text</strong> &ndash; replacement visible text. Leave blank to keep the existing text.</li>';
+		echo '<li><strong>New Hyperlink</strong> &ndash; replacement URL. Leave blank to keep the existing URL. Enter <strong>Remove</strong> or <strong>Remove This URL</strong> to delete the hyperlink and leave only the text.</li>';
+		echo '</ol>';
+		echo '<p style="margin-bottom:4px;"><strong>What each combination does:</strong></p>';
+		echo '<ul style="list-style:disc;margin:0 0 8px 22px;">';
+		echo '<li>Only <strong>New Hyperlink</strong> &rarr; changes URL on that specific anchor text only.</li>';
+		echo '<li>Only <strong>New Anchor Text</strong> &rarr; changes visible text, URL stays.</li>';
+		echo '<li>Both filled &rarr; updates anchor text and URL together.</li>';
+		echo '<li><strong>New Hyperlink = Remove</strong> &rarr; removes the link from that exact anchor text, leaves the text visible.</li>';
+		echo '<li>Both blank &rarr; row is skipped.</li>';
+		echo '</ul>';
+		echo '<p style="color:#d63638;"><strong>Note:</strong> If the same anchor text + URL pair appears more than once on the page, that row is skipped and shown in a <em>Needs Manual Review</em> list at the end of the run.</p>';
+		echo '<p style="margin-bottom:0;"><a href="' . esc_url( $sample( 'seobulkkit_sample_anchor' ) ) . '" class="button button-secondary">Download sample CSV</a></p>';
+
+	} elseif ( $active === 'h1' ) {
+		echo '<h2 style="margin-top:0;">H1 Fixer &ndash; how it works</h2>';
+		echo '<p>Fixes two common H1 audit warnings from SE Ranking and Semrush &mdash; <strong>multiple H1 tags</strong> and <strong>missing H1 headings</strong> &mdash; across posts, pages, and Elementor-built content, in one CSV upload.</p>';
+		echo '<p style="margin-bottom:4px;"><strong>CSV columns, in order:</strong></p>';
+		echo '<ol style="margin-top:0;">';
+		echo '<li><strong>Page URL</strong> &ndash; the full URL of the page to fix.</li>';
+		echo '<li><strong>Action</strong> &ndash; what to do:';
+		echo '<ul style="list-style:disc;margin:6px 0 6px 22px;">';
+		echo '<li><strong>fix-multiple</strong> &ndash; keeps the first H1 found on the page and converts every other H1 to the tag specified in column 4 (<strong>Convert To</strong>). All existing classes and inline styles are always preserved so the visual format stays the same. When converting to H2, the CSS class <code>sbk-h1-visual</code> is also added so you can override any theme H2 size rule site-wide if needed. In Elementor, the heading widget tag is updated to H2 (with the same class) or left as-is with a warning if the target is <code>p</code> (Elementor heading widgets cannot render as &lt;p&gt;).</li>';
+		echo '<li><strong>to-paragraph</strong> &ndash; converts all H1 tags on the page to <code>&lt;p&gt;</code> tags. All existing inline styles and classes are preserved. <em>Note: Elementor heading widgets cannot output a &lt;p&gt; tag &mdash; those are skipped and flagged in the report for manual review in Elementor.</em></li>';
+		echo '<li><strong>add-h1</strong> &ndash; wraps the text in column 3 in an H1 tag at the top of the page content. Use for pages that are missing an H1 entirely.</li>';
+		echo '<li><strong>rename-h1</strong> &ndash; replaces the text of the existing H1 with the text in column 3. If column 4 (Find Text) is provided, only an H1 whose current text contains that value is updated; if blank, the first H1 found is renamed.</li>';
+		echo '<li><strong>promote-to-h1</strong> &ndash; promotes an existing H2 to H1. Column 3 is the new H1 text. Column 4 (Find Text) is the existing H2 text to search for; if blank, column 3 is used to find the H2.</li>';
+		echo '</ul></li>';
+		echo '<li><strong>H1 Text</strong> &ndash; required for <em>add-h1</em>, <em>rename-h1</em>, and <em>promote-to-h1</em>; leave blank for <em>fix-multiple</em> and <em>to-paragraph</em>.</li>';
+		echo '<li><strong>Find Text / Convert To</strong> <em>(optional)</em> &ndash; for <em>promote-to-h1</em>: the existing H2 text to search for (leave blank to search by H1 Text). For <em>rename-h1</em>: the current H1 text to match before renaming (leave blank to rename the first H1 found). For <em>fix-multiple</em>: enter <code>h2</code> (default) or <code>p</code>. Ignored for all other actions.</li>';
+		echo '</ol>';
+		echo '<p>All three actions work in <strong>Classic editor</strong>, <strong>Gutenberg</strong>, and <strong>Elementor</strong> page content. A downloadable report shows every change made with a before/after snapshot.</p>';
+		echo '<p style="color:#d63638;"><strong>Important:</strong> Clear your page cache after the run completes so the front end reflects the updated headings.</p>';
+		echo '<p style="margin-bottom:0;"><a href="' . esc_url( $sample( 'seobulkkit_sample_h1' ) ) . '" class="button button-secondary">Download sample CSV</a></p>';
+
+	} elseif ( $active === 'fnr' ) {
+		echo '<h2 style="margin-top:0;">Find &amp; Replace &ndash; how it works</h2>';
+		echo '<p>Search for any text, HTML fragment, or anchor link inside page and post content, and replace it across your whole site in one CSV upload. Works in <strong>Classic editor</strong>, <strong>Gutenberg</strong>, and <strong>Elementor</strong>.</p>';
+		echo '<p style="margin-bottom:4px;"><strong>CSV / XLSX / DOCX columns, in order:</strong></p>';
+		echo '<ol style="margin-top:0;">';
+		echo '<li><strong>URL</strong> &ndash; the full URL of the page to update.</li>';
+		echo '<li><strong>Find Text</strong> &ndash; the text or HTML to search for. Can be plain text (<code>free delivery</code>), an HTML fragment, or a full anchor tag (<code>&lt;a href="http://old.com"&gt;Old&lt;/a&gt;</code>).</li>';
+		echo '<li><strong>Replace With</strong> &ndash; the replacement text or HTML. Leave blank to delete the found text without a replacement.</li>';
+		echo '<li><strong>Old URL</strong> <em>(optional, anchor-link mode)</em> &ndash; when provided, the row switches to link-replace mode: finds <code>&lt;a href="Old URL"&gt;</code> tags and replaces the href. Use together with <strong>New URL</strong> and optionally <strong>Anchor Text</strong>.</li>';
+		echo '<li><strong>New URL</strong> <em>(optional, anchor-link mode)</em> &ndash; the replacement href.</li>';
+		echo '<li><strong>Anchor Text</strong> <em>(optional, anchor-link mode)</em> &ndash; if provided, also replaces the visible link text. Leave blank to keep the existing anchor text.</li>';
+		echo '<li><strong>Case Sensitive</strong> <em>(optional)</em> &ndash; enter <code>yes</code> for a case-sensitive match. Default is case-insensitive.</li>';
+		echo '</ol>';
+		echo '<p>Rows can mix both modes in the same CSV. A header row is auto-detected. The report shows occurrences changed per page.</p>';
+		echo '<p style="margin-bottom:4px;"><strong>DOCX label words</strong> (case-insensitive) &ndash; one label per line, separator can be <code>:</code>, <code>-</code>, or <code>&ndash;</code> in any combination:</p>';
+		echo '<ul style="list-style:disc;margin:0 0 8px 22px;">';
+		echo '<li><code>Page URL</code> or <code>URL</code></li>';
+		echo '<li><code>Find</code> or <code>Find With</code></li>';
+		echo '<li><code>Replace With</code></li>';
+		echo '<li>Optional: <code>Reviewer</code> / <code>Reviewer Note</code> / <code>Editor Note</code> to skip a line, or <code>Modification 1</code>, <code>Modification 2</code>&hellip; to start a new section.</li>';
+		echo '</ul>';
+		echo '<p>Word hyperlinks inside a Find or Replace line are preserved &mdash; wrap a phrase in a real hyperlink to add, remove, or repoint a link as part of the replacement. See the sample DOCX for worked examples of all three.</p>';
+		echo '<p style="color:#d63638;"><strong>Important:</strong> Clear your page cache after the run so the front end reflects the updated content.</p>';
+		echo '<p style="margin-bottom:0;"><a href="' . esc_url( $sample( 'seobulkkit_sample_fnr' ) ) . '" class="button button-secondary">Download sample CSV</a> <a href="' . esc_url( $sample( 'seobulkkit_sample_fnr_docx' ) ) . '" class="button button-secondary">Download sample DOCX</a></p>';
+
+	} elseif ( $active === 'canonical' ) {
+		echo '<h2 style="margin-top:0;">Canonical &ndash; how it works</h2>';
+		echo '<p>Bulk-set the canonical URL for any post or page. Upload a CSV where each row specifies a page and its canonical URL. The plugin writes to your active SEO plugin (Yoast, Rank Math, All in One SEO, or SEOPress).</p>';
+		echo '<p style="margin-bottom:4px;"><strong>CSV columns, in order:</strong></p>';
+		echo '<ol style="margin-top:0;">';
+		echo '<li><strong>URL</strong> &ndash; the full URL of the page to update.</li>';
+		echo '<li><strong>Canonical URL</strong> &ndash; the canonical URL to set. Leave blank to clear an existing canonical.</li>';
+		echo '</ol>';
+		echo '<p>A header row is auto-detected. The report shows the old and new canonical for each page.</p>';
+
+	} elseif ( $active === 'schema' ) {
+		echo '<h2 style="margin-top:0;">Schema &ndash; how it works</h2>';
+		echo '<p>Bulk-add JSON-LD schema markup to pages by uploading a <strong>DOCX</strong> or <strong>CSV</strong>. The schema is stored per page and injected into <code>&lt;head&gt;</code> automatically.</p>';
+		echo '<p style="margin-bottom:4px;"><strong>DOCX format</strong> (recommended) &ndash; one or more pages per file:</p>';
+		echo '<ol style="margin-top:0;">';
+		echo '<li><strong>Page URL line</strong> &ndash; any of these on its own line: <code>Page URL - https://example.com/page/</code> &nbsp;&bull;&nbsp; <code>URL: https://example.com/page/</code> &nbsp;&bull;&nbsp; <code>Page: https://example.com/page/</code> &nbsp;&bull;&nbsp; or a bare URL</li>';
+		echo '<li><strong>Schema block</strong> &ndash; a <code>&lt;script type="application/ld+json"&gt;&hellip;&lt;/script&gt;</code> block immediately following the URL line.</li>';
+		echo '</ol>';
+		echo '<p style="margin-bottom:4px;"><strong>CSV columns</strong> (alternative):</p>';
+		echo '<ol style="margin-top:0;">';
+		echo '<li><strong>URL</strong> &ndash; the full URL of the page.</li>';
+		echo '<li><strong>Schema JSON</strong> &ndash; the raw JSON-LD string (without the script tags).</li>';
+		echo '</ol>';
+		echo '<p><strong>Mode:</strong> each run <strong>replaces</strong> any schema previously stored by this plugin for that page. Schema added by Yoast, Rank Math, or your theme is not affected.</p>';
+		echo '<p style="margin-bottom:0;"><a href="' . esc_url( $sample( 'seobulkkit_sample_schema_docx' ) ) . '" class="button button-secondary">Download sample DOCX</a> <a href="' . esc_url( $sample( 'seobulkkit_sample_schema_csv' ) ) . '" class="button button-secondary">Download sample CSV</a></p>';
+
+	} elseif ( $active === 'perf' ) {
+		echo '<h2 style="margin-top:0;">Performance &ndash; how it works</h2>';
+		echo '<p>Reduces CSS and JavaScript warnings flagged by SEO tools like SE Ranking and Semrush. Everything runs safely: the original files are never touched, and all optimizations can be toggled off in one click to restore the previous state.</p>';
+		echo '<ul style="list-style:disc;margin:0 0 8px 22px;">';
+		echo '<li><strong>Defer non-critical JS</strong> &ndash; Adds a <code>defer</code> attribute to <code>&lt;script&gt;</code> tags so JavaScript loads after HTML parsing. Scripts already marked <code>defer</code> or <code>async</code>, and any handles you exclude, are left unchanged.</li>';
+		echo '<li><strong>Defer non-critical JS</strong> &ndash; Adds a <code>defer</code> attribute to script tags so JavaScript does not block page rendering. You can exclude critical scripts (e.g. jQuery, analytics) by handle or keyword.</li>';
+		echo '<li><strong>Browser caching rules</strong> &ndash; Generates Apache <code>.htaccess</code> rules that tell browsers to cache CSS, JS, and image files locally for up to one year. You can copy the rules or let the plugin append them to your <code>.htaccess</code> automatically.</li>';
+		echo '<li><strong>GZIP / Brotli compression rules</strong> &ndash; Generates <code>.htaccess</code> rules that enable server-side compression for CSS, JS, HTML, and fonts, fixing &ldquo;not compressed&rdquo; warnings without touching any plugin or theme file.</li>';
+		echo '</ul>';
+		echo '<p style="color:#d63638;"><strong>Note:</strong> Browser caching and GZIP rules only work on Apache servers with <code>mod_expires</code> and <code>mod_deflate</code> enabled. For Nginx, the equivalent server-block directives are shown as a reference snippet.</p>';
+
+	} else {
+		echo '<h2 style="margin-top:0;">SEO Meta &ndash; how it works</h2>';
+		echo '<p>Bulk-update the SEO <strong>meta title</strong>, <strong>meta description</strong>, and <strong>focus keyword</strong> for any public URL: pages, posts, category and tag pages, custom taxonomies, custom post types, and the static front page. It writes to whichever SEO plugins are active (Yoast, Rank Math, All in One SEO, SEOPress, SmartCrawl, The SEO Framework, SiteSEO), so output stays consistent.</p>';
+		echo '<p style="margin-bottom:4px;"><strong>CSV columns, in order:</strong></p>';
+		echo '<ol style="margin-top:0;">';
+		echo '<li><strong>URL</strong> &ndash; the public URL of the page or term to update. http/https and www differences are handled.</li>';
+		echo '<li><strong>Meta Title</strong> &ndash; leave blank to keep the current title.</li>';
+		echo '<li><strong>Meta Description</strong> &ndash; leave blank to keep the current description.</li>';
+		echo '<li><strong>Focus Keyword</strong> <em>(optional)</em> &ndash; the primary focus keyphrase. For Rank Math you can supply multiple keywords separated by commas; for Yoast and other plugins the first value is used. Leave blank to keep the existing keyword.</li>';
+		echo '<li><strong>Need to Add Noindex?</strong> <em>(optional)</em> &ndash; enter <code>yes</code> to set the page as noindex across all active SEO plugins. Leave blank to leave the current setting unchanged.</li>';
+		echo '<li><strong>Need to Remove from Sitemap?</strong> <em>(optional)</em> &ndash; enter <code>yes</code> to exclude the URL from XML sitemaps in all active SEO plugins. Leave blank to leave unchanged.</li>';
+		echo '</ol>';
+		echo '<p><strong>Blank cells are never overwritten</strong>, so you can update only the title, only the description, only the keyword, or any combination, per row. A header row is detected automatically &mdash; the column names <code>Focus Keyword</code>, <code>Keyword</code>, <code>Primary Keyword</code>, and <code>Focus KW</code> are all recognised. The report shows the <strong>old</strong> and <strong>new</strong> values side by side so you can confirm every change.</p>';
+		echo '<p style="margin-bottom:0;"><a href="' . esc_url( $sample( 'seobulkkit_sample_meta' ) ) . '" class="button button-secondary">Download sample CSV</a></p>';
+	}
+
+	echo '</div>';
+}
+
+/* ============================================================
+ * SAMPLE CSV DOWNLOADS (admin only)
+ * ============================================================ */
+add_action( 'admin_post_seobulkkit_sample_meta', function () { seobulkkit_send_sample( 'meta' ); } );
+add_action( 'admin_post_seobulkkit_sample_alt', function () { seobulkkit_send_sample( 'alt' ); } );
+add_action( 'admin_post_seobulkkit_sample_links', function () { seobulkkit_send_sample( 'links' ); } );
+add_action( 'admin_post_seobulkkit_sample_anchor', function () { seobulkkit_send_sample( 'anchor' ); } );
+add_action( 'admin_post_seobulkkit_sample_h1', function () { seobulkkit_send_sample( 'h1' ); } );
+add_action( 'admin_post_seobulkkit_sample_fnr', function () { seobulkkit_send_sample( 'fnr' ); } );
+add_action( 'admin_post_seobulkkit_sample_schema_csv', function () { seobulkkit_send_sample( 'schema' ); } );
+
+/* ============================================================
+ * SAMPLE DOCX DOWNLOADS (admin only)
+ * Builds a minimal, valid .docx package (ZipArchive, no external
+ * library) so the tools that accept DOCX (Find & Replace, Schema)
+ * ship a worked example in the same format their parser expects —
+ * including real Word hyperlinks for the FnR add/remove/repoint-link
+ * examples, since that can't be represented in a CSV.
+ * ============================================================ */
+
+/**
+ * Build a minimal valid .docx file from a list of paragraphs and return
+ * its temp file path (caller must wp_delete_file() it once sent), or
+ * false on failure. Each paragraph is an array of segments:
+ *   array( 'text' => string, 'href' => string|null, 'bold' => bool )
+ */
+function seobulkkit_build_sample_docx( $paragraphs ) {
+	if ( ! class_exists( 'ZipArchive' ) ) {
+		return false;
+	}
+
+	$rels        = array();
+	$rid_counter = 1;
+	$body        = '';
+
+	foreach ( $paragraphs as $para ) {
+		$body .= '<w:p>';
+		foreach ( $para as $seg ) {
+			$text = isset( $seg['text'] ) ? $seg['text'] : '';
+			$esc  = htmlspecialchars( $text, ENT_XML1 | ENT_QUOTES, 'UTF-8' );
+			$rpr  = ! empty( $seg['bold'] ) ? '<w:rPr><w:b/></w:rPr>' : '';
+			if ( ! empty( $seg['href'] ) ) {
+				$rid           = 'rId' . ( $rid_counter++ );
+				$rels[ $rid ] = $seg['href'];
+				$body         .= '<w:hyperlink r:id="' . esc_attr( $rid ) . '" w:history="1"><w:r>' . $rpr . '<w:t xml:space="preserve">' . $esc . '</w:t></w:r></w:hyperlink>';
+			} else {
+				$body .= '<w:r>' . $rpr . '<w:t xml:space="preserve">' . $esc . '</w:t></w:r>';
+			}
+		}
+		$body .= '</w:p>';
+	}
+
+	$document_xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+		. '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+		. '<w:body>' . $body . '<w:sectPr/></w:body></w:document>';
+
+	$rels_xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+		. '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">';
+	foreach ( $rels as $rid => $target ) {
+		$rels_xml .= '<Relationship Id="' . esc_attr( $rid ) . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="' . esc_attr( $target ) . '" TargetMode="External"/>';
+	}
+	$rels_xml .= '</Relationships>';
+
+	$content_types = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+		. '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+		. '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+		. '<Default Extension="xml" ContentType="application/xml"/>'
+		. '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+		. '</Types>';
+
+	$root_rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+		. '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+		. '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+		. '</Relationships>';
+
+	$tmp = wp_tempnam( 'seobulkkit-sample.docx' );
+	if ( ! $tmp ) {
+		return false;
+	}
+	$zip = new ZipArchive();
+	if ( $zip->open( $tmp, ZipArchive::OVERWRITE ) !== true ) {
+		return false;
+	}
+	$zip->addFromString( '[Content_Types].xml', $content_types );
+	$zip->addFromString( '_rels/.rels', $root_rels );
+	$zip->addFromString( 'word/document.xml', $document_xml );
+	$zip->addFromString( 'word/_rels/document.xml.rels', $rels_xml );
+	$zip->close();
+
+	return $tmp;
+}
+
+function seobulkkit_send_sample_docx( $paragraphs, $filename ) {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Permission denied.' );
+	}
+	check_admin_referer( 'seobulkkit_sample' );
+
+	$tmp = seobulkkit_build_sample_docx( $paragraphs );
+	if ( ! $tmp || ! file_exists( $tmp ) ) {
+		wp_die( 'Could not generate the sample DOCX on this server (the ZipArchive PHP extension may be missing). Please use the sample CSV instead.' );
+	}
+
+	nocache_headers();
+	header( 'Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document' );
+	header( 'Content-Disposition: attachment; filename="' . $filename . '"' );
+	header( 'Content-Length: ' . filesize( $tmp ) );
+	readfile( $tmp ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile
+	wp_delete_file( $tmp );
+	exit;
+}
+
+function seobulkkit_fnr_sample_docx_paragraphs() {
+	return array(
+		array( array( 'text' => 'Find & Replace - Sample Interlinking Suggestions', 'bold' => true ) ),
+		array( array( 'text' => 'Note: labels (Page URL / Find With / Replace With) accept a colon, dash, or en dash after them - this note line itself is ignored since it matches none of them.' ) ),
+
+		array( array( 'text' => 'Page URL: https://example.com/services/' ) ),
+		array( array( 'text' => 'Find With: We offer 24/7 customer support.' ) ),
+		array( array( 'text' => 'Replace With: We offer 24/7 customer support and live chat.' ) ),
+
+		array( array( 'text' => 'Page URL: https://example.com/about/' ) ),
+		array( array( 'text' => 'Find With: Our team has over 20 years of combined industry experience.' ) ),
+		array(
+			array( 'text' => 'Replace With: Our team has over 20 years of combined ' ),
+			array( 'text' => 'industry experience', 'href' => 'https://example.com/services/' ),
+			array( 'text' => '.' ),
+		),
+
+		array( array( 'text' => 'Page URL: https://example.com/contact/' ) ),
+		array(
+			array( 'text' => 'Find With: ' ),
+			array( 'text' => 'reach out to us', 'href' => 'https://example.com/old-contact/' ),
+		),
+		array( array( 'text' => 'Replace With: reach out to us' ) ),
+
+		array( array( 'text' => 'Page URL: https://example.com/blog/' ) ),
+		array(
+			array( 'text' => 'Find With: ' ),
+			array( 'text' => 'read more here', 'href' => 'https://example.com/old-post/' ),
+		),
+		array(
+			array( 'text' => 'Replace With: ' ),
+			array( 'text' => 'read more here', 'href' => 'https://example.com/new-post/' ),
+		),
+	);
+}
+
+add_action( 'admin_post_seobulkkit_sample_fnr_docx', function () {
+	seobulkkit_send_sample_docx( seobulkkit_fnr_sample_docx_paragraphs(), 'sample-find-replace.docx' );
+} );
+
+function seobulkkit_schema_sample_docx_paragraphs() {
+	$json_lines_1 = array(
+		'{',
+		'  "@context": "https://schema.org",',
+		'  "@type": "LocalBusiness",',
+		'  "name": "Example Business",',
+		'  "url": "https://example.com/contact/",',
+		'  "telephone": "+1-555-0100",',
+		'  "address": {',
+		'    "@type": "PostalAddress",',
+		'    "streetAddress": "123 Main St",',
+		'    "addressLocality": "Anytown"',
+		'  }',
+		'}',
+	);
+
+	$paragraphs = array(
+		array( array( 'text' => 'Schema - Sample JSON-LD Import', 'bold' => true ) ),
+		array( array( 'text' => 'Note: a Page URL line, then a <script type="application/ld+json"> block immediately after it, one JSON line per paragraph.' ) ),
+
+		array( array( 'text' => 'Page URL - https://example.com/contact/' ) ),
+		array( array( 'text' => '<script type="application/ld+json">' ) ),
+	);
+	foreach ( $json_lines_1 as $line ) {
+		$paragraphs[] = array( array( 'text' => $line ) );
+	}
+	$paragraphs[] = array( array( 'text' => '</script>' ) );
+
+	$paragraphs[] = array( array( 'text' => 'URL: https://example.com/about/' ) );
+	$paragraphs[] = array( array( 'text' => '<script type="application/ld+json">' ) );
+	$paragraphs[] = array( array( 'text' => '{"@context":"https://schema.org","@type":"AboutPage","name":"About Example Business"}' ) );
+	$paragraphs[] = array( array( 'text' => '</script>' ) );
+
+	return $paragraphs;
+}
+
+add_action( 'admin_post_seobulkkit_sample_schema_docx', function () {
+	seobulkkit_send_sample_docx( seobulkkit_schema_sample_docx_paragraphs(), 'sample-schema.docx' );
+} );
+
+/**
+ * Decode a post/term title for plain-text CSV cells.
+ * WordPress stores smart-quotes and special chars as HTML entities (&#8217; etc.);
+ * this converts them to actual UTF-8 characters before writing to the spreadsheet.
+ */
+function seobulkkit_csv_title( $raw ) {
+	return html_entity_decode( wp_strip_all_tags( (string) $raw ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+}
+
+function seobulkkit_send_sample( $which ) {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Permission denied.' );
+	}
+	check_admin_referer( 'seobulkkit_sample' );
+
+	$names = array( 'meta' => 'sample-seo-meta.csv', 'alt' => 'sample-alt-text.csv', 'links' => 'sample-link-fixer.csv', 'anchor' => 'sample-anchor-text-fixer.csv', 'h1' => 'sample-h1-fixer.csv', 'fnr' => 'sample-find-replace.csv', 'schema' => 'sample-schema.csv' );
+	$name  = isset( $names[ $which ] ) ? $names[ $which ] : 'sample.csv';
+
+	while ( ob_get_level() ) {
+		ob_end_clean();
+	}
+	nocache_headers();
+	header( 'Content-Type: text/csv; charset=utf-8' );
+	header( 'Content-Disposition: attachment; filename="' . $name . '"' );
+	echo "\xEF\xBB\xBF"; // BOM so Excel reads UTF-8 cleanly
+
+	$out = fopen( 'php://output', 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- CSV streaming; no WP_Filesystem equivalent.
+	if ( $which === 'alt' ) {
+		fputcsv( $out, array( 'Image URL', 'Alt Text' ) );
+		fputcsv( $out, array( 'https://example.com/wp-content/uploads/2025/01/team-photo.jpg', 'Our team standing outside the main office' ) );
+		fputcsv( $out, array( 'https://example.com/wp-content/uploads/2025/01/product-1024x768.jpg', 'Blue widget product on a white background' ) );
+		fputcsv( $out, array( 'https://example.com/wp-content/uploads/2025/01/logo.png', 'Brand company logo' ) );
+	} elseif ( $which === 'links' ) {
+		fputcsv( $out, array( 'Broken Link', 'Page URL', 'Broken Link Suggestions' ) );
+		fputcsv( $out, array( 'https://example.com/old-page/', 'https://example.com/', 'https://example.com/new-page/' ) );
+		fputcsv( $out, array( 'https://example.com/dead-link/', 'https://example.com/', 'Remove This URL' ) );
+		fputcsv( $out, array( 'https://example.com/leave-this-one/', 'https://example.com/', '' ) );
+	} elseif ( $which === 'anchor' ) {
+		fputcsv( $out, array( 'Page URL', 'Current Anchor Text', 'Current Hyperlink', 'New Anchor Text', 'New Hyperlink' ) );
+		fputcsv( $out, array( 'https://example.com/page/', 'buy now', 'https://example.com/contact/', '', 'https://example.com/shop/' ) );
+		fputcsv( $out, array( 'https://example.com/page/', 'click here', 'https://example.com/old-page/', 'Shop All Products', '' ) );
+		fputcsv( $out, array( 'https://example.com/page/', 'read more', 'https://example.com/wrong/', 'Read Our Blog', 'https://example.com/blog/' ) );
+		fputcsv( $out, array( 'https://example.com/page/', 'customer service', 'https://example.com/contact/', '', 'Remove This URL' ) );
+	} elseif ( $which === 'h1' ) {
+		fputcsv( $out, array( 'Page URL', 'Action', 'H1 Text', 'Convert To' ) );
+		fputcsv( $out, array( 'URL', 'Action', 'H1 Text', 'Find Text / Convert To' ) );
+		fputcsv( $out, array( 'https://example.com/page-with-many-h1s/', 'fix-multiple', '', 'h2' ) );
+		fputcsv( $out, array( 'https://example.com/page-intro-as-h1/', 'fix-multiple', '', 'p' ) );
+		fputcsv( $out, array( 'https://example.com/page-h1-should-be-text/', 'to-paragraph', '', '' ) );
+		fputcsv( $out, array( 'https://example.com/page-missing-h1/', 'add-h1', 'This Is The New H1 Heading', '' ) );
+		fputcsv( $out, array( 'https://example.com/page-wrong-h1-text/', 'rename-h1', 'Correct H1 Text', 'Old H1 Text To Replace' ) );
+		fputcsv( $out, array( 'https://example.com/page-with-h2-as-title/', 'promote-to-h1', 'New H1 Text', 'Existing H2 Text To Promote' ) );
+	} elseif ( $which === 'fnr' ) {
+		fputcsv( $out, array( 'URL', 'Find Text', 'Replace With', 'Old URL', 'New URL', 'Anchor Text', 'Case Sensitive' ) );
+		fputcsv( $out, array( 'https://example.com/about/', 'free delivery on orders over $50', 'free delivery on orders over $45', '', '', '', '' ) );
+		fputcsv( $out, array( 'https://example.com/services/', '<strong>old company name</strong>', '<strong>new company name</strong>', '', '', '', '' ) );
+		fputcsv( $out, array( 'https://example.com/contact/', 'Summer sale ends Sunday', 'Summer sale ends Monday', '', '', '', 'yes' ) );
+		fputcsv( $out, array( 'https://example.com/page/', '', '', 'http://old-domain.com/page', 'https://new-domain.com/page', 'Visit our new page', '' ) );
+		fputcsv( $out, array( 'https://example.com/blog/', '', '', 'https://partner-site.com/old', 'https://partner-site.com/new', '', '' ) );
+	} elseif ( $which === 'schema' ) {
+		fputcsv( $out, array( 'URL', 'Schema JSON' ) );
+		fputcsv( $out, array( 'https://example.com/contact/', '{"@context":"https://schema.org","@type":"LocalBusiness","name":"Example Business","url":"https://example.com/contact/","telephone":"+1-555-0100"}' ) );
+		fputcsv( $out, array( 'https://example.com/about/', '{"@context":"https://schema.org","@type":"AboutPage","name":"About Example Business"}' ) );
+	} else {
+		fputcsv( $out, array( 'URL', 'Meta Title', 'Meta Description', 'Focus Keyword', 'Need to Add Noindex?', 'Need to Remove from Sitemap?' ) );
+		fputcsv( $out, array( 'https://example.com/', 'Home Page Title | Brand', 'Welcome to Brand, your trusted local experts. Get a free quote online today.', 'brand homepage', '', '' ) );
+		fputcsv( $out, array( 'https://example.com/about/', 'About Us | Brand', 'Learn about our team, our story and what we stand for.', 'about brand', '', '' ) );
+		fputcsv( $out, array( 'https://example.com/services/', '', 'Description only on this row; the blank title cell keeps the existing title.', '', '', '' ) );
+		fputcsv( $out, array( 'https://example.com/orphaned-lesson/', '', '', '', 'yes', 'yes' ) );
+	}
+	fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	exit;
+}
+
+
+/* ===================== TAB 1: SEO META ===================== */
+define( 'SEOBULKKIT_META_OPTION_KEY', 'seobulkkit_seo_import_job' );
+define( 'SEOBULKKIT_META_AJAX_ACTION', 'seobulkkit_meta_process_batch' );
+define( 'SEOBULKKIT_META_DEFAULT_BATCH', 5 );
+
+/* ============================================================
+ * 1. ADMIN MENU
+ * ============================================================ */
+/* ============================================================
+ * 2. DETECT ACTIVE SEO PLUGINS
+ * ============================================================ */
+function seobulkkit_meta_active_plugins() {
+	$plugins = array();
+	if ( defined( 'WPSEO_VERSION' ) || class_exists( 'WPSEO_Options' ) ) {
+		$plugins[] = 'Yoast SEO';
+	}
+	if ( class_exists( 'RankMath' ) ) {
+		$plugins[] = 'Rank Math';
+	}
+	if ( function_exists( 'aioseo' ) || defined( 'AIOSEO_VERSION' ) ) {
+		$plugins[] = 'All in One SEO';
+	}
+	if ( defined( 'SEOPRESS_VERSION' ) ) {
+		$plugins[] = 'SEOPress';
+	}
+	if ( seobulkkit_meta_smartcrawl_active() ) {
+		$plugins[] = 'SmartCrawl';
+	}
+	if ( seobulkkit_meta_tsf_active() ) {
+		$plugins[] = 'The SEO Framework';
+	}
+	if ( seobulkkit_meta_siteseo_active() ) {
+		$plugins[] = 'SiteSEO';
+	}
+	return $plugins;
+}
+
+function seobulkkit_meta_smartcrawl_active() {
+	return (
+		defined( 'SMARTCRAWL_VERSION' )
+		|| defined( 'WDS_VERSION' )
+		|| class_exists( '\\SmartCrawl\\Loader' )
+		|| class_exists( 'Smartcrawl_Loader' )
+	);
+}
+
+function seobulkkit_meta_tsf_active() {
+	return (
+		defined( 'THE_SEO_FRAMEWORK_VERSION' )
+		|| function_exists( 'the_seo_framework' )
+		|| function_exists( 'tsf' )
+	);
+}
+
+function seobulkkit_meta_siteseo_active() {
+	// SiteSEO defines SITESEO_VERSION in its init.php
+	return defined( 'SITESEO_VERSION' );
+}
+
+/* ============================================================
+ * 2b. READ EXISTING META (the "before" snapshot)
+ * Returns array( 'title' => string, 'desc' => string ) using the
+ * first active plugin that has a value for each field.
+ * ============================================================ */
+function seobulkkit_meta_get_existing_meta( $type, $id, $taxonomy = null ) {
+	$title = '';
+	$desc  = '';
+	$kw    = '';
+
+	$pick = function ( $current, $candidate ) {
+		return ( $current === '' && $candidate !== '' && $candidate !== null ) ? $candidate : $current;
+	};
+
+	if ( $type === 'post' ) {
+		// Yoast — only if active (prevents reading stale meta from a previously installed Yoast)
+		if ( defined( 'WPSEO_VERSION' ) ) {
+			$title = $pick( $title, get_post_meta( $id, '_yoast_wpseo_title', true ) );
+			$desc  = $pick( $desc,  get_post_meta( $id, '_yoast_wpseo_metadesc', true ) );
+			$kw    = $pick( $kw,    get_post_meta( $id, '_yoast_wpseo_focuskw', true ) );
+		}
+		// Rank Math — only if active
+		if ( class_exists( 'RankMath' ) ) {
+			$title = $pick( $title, get_post_meta( $id, 'rank_math_title', true ) );
+			$desc  = $pick( $desc,  get_post_meta( $id, 'rank_math_description', true ) );
+			$kw    = $pick( $kw,    get_post_meta( $id, 'rank_math_focus_keyword', true ) );
+		}
+		// SEOPress — only if active
+		if ( defined( 'SEOPRESS_VERSION' ) || class_exists( 'SeoPress_Admin_Init' ) ) {
+			$title = $pick( $title, get_post_meta( $id, '_seopress_titles_title', true ) );
+			$desc  = $pick( $desc,  get_post_meta( $id, '_seopress_titles_desc', true ) );
+			$kw    = $pick( $kw,    get_post_meta( $id, '_seopress_analysis_target_kw', true ) );
+		}
+		// SmartCrawl — only if active
+		if ( defined( 'WDS_VERSION' ) || class_exists( 'Smartcrawl_Init' ) ) {
+			$title = $pick( $title, get_post_meta( $id, '_wds_title', true ) );
+			$desc  = $pick( $desc,  get_post_meta( $id, '_wds_metadesc', true ) );
+		}
+		// The SEO Framework — only if active
+		if ( function_exists( 'the_seo_framework' ) ) {
+			$title = $pick( $title, get_post_meta( $id, '_genesis_title', true ) );
+			$desc  = $pick( $desc,  get_post_meta( $id, '_genesis_description', true ) );
+		}
+		// SiteSEO — only if active
+		if ( seobulkkit_meta_siteseo_active() ) {
+			$title = $pick( $title, get_post_meta( $id, '_siteseo_titles_title', true ) );
+			$desc  = $pick( $desc,  get_post_meta( $id, '_siteseo_titles_desc', true ) );
+			$kw    = $pick( $kw,    get_post_meta( $id, '_siteseo_analysis_target_kw', true ) );
+		}
+		// AIOSEO
+		if ( ( $title === '' || $desc === '' ) && class_exists( '\\AIOSEO\\Plugin\\Common\\Models\\Post' ) ) {
+			try {
+				$ap = \AIOSEO\Plugin\Common\Models\Post::getPost( $id );
+				if ( $ap ) {
+					$title = $pick( $title, isset( $ap->title ) ? $ap->title : '' );
+					$desc  = $pick( $desc,  isset( $ap->description ) ? $ap->description : '' );
+				}
+			} catch ( \Throwable $e ) {}
+		}
+	} else {
+		// Rank Math terms
+		if ( class_exists( 'RankMath' ) ) {
+			$title = $pick( $title, get_term_meta( $id, 'rank_math_title', true ) );
+			$desc  = $pick( $desc,  get_term_meta( $id, 'rank_math_description', true ) );
+			$kw    = $pick( $kw,    get_term_meta( $id, 'rank_math_focus_keyword', true ) );
+		}
+		// SEOPress terms
+		if ( defined( 'SEOPRESS_VERSION' ) || class_exists( 'SeoPress_Admin_Init' ) ) {
+			$title = $pick( $title, get_term_meta( $id, '_seopress_titles_title', true ) );
+			$desc  = $pick( $desc,  get_term_meta( $id, '_seopress_titles_desc', true ) );
+			$kw    = $pick( $kw,    get_term_meta( $id, '_seopress_analysis_target_kw', true ) );
+		}
+		// SmartCrawl terms
+		if ( defined( 'WDS_VERSION' ) || class_exists( 'Smartcrawl_Init' ) ) {
+			$title = $pick( $title, get_term_meta( $id, '_wds_title', true ) );
+			$desc  = $pick( $desc,  get_term_meta( $id, '_wds_metadesc', true ) );
+		}
+		// SiteSEO terms
+		if ( seobulkkit_meta_siteseo_active() ) {
+			$title = $pick( $title, get_term_meta( $id, '_siteseo_titles_title', true ) );
+			$desc  = $pick( $desc,  get_term_meta( $id, '_siteseo_titles_desc', true ) );
+			$kw    = $pick( $kw,    get_term_meta( $id, '_siteseo_analysis_target_kw', true ) );
+		}
+		// Yoast term meta (option array) — only if active
+		if ( ( $title === '' || $desc === '' || $kw === '' ) && defined( 'WPSEO_VERSION' ) ) {
+			$tax_meta = get_option( 'wpseo_taxonomy_meta', array() );
+			if ( is_array( $tax_meta ) && isset( $tax_meta[ $taxonomy ][ $id ] ) ) {
+				$title = $pick( $title, isset( $tax_meta[ $taxonomy ][ $id ]['wpseo_title'] )   ? $tax_meta[ $taxonomy ][ $id ]['wpseo_title']   : '' );
+				$desc  = $pick( $desc,  isset( $tax_meta[ $taxonomy ][ $id ]['wpseo_desc'] )    ? $tax_meta[ $taxonomy ][ $id ]['wpseo_desc']    : '' );
+				$kw    = $pick( $kw,    isset( $tax_meta[ $taxonomy ][ $id ]['wpseo_focuskw'] ) ? $tax_meta[ $taxonomy ][ $id ]['wpseo_focuskw'] : '' );
+			}
+		}
+	}
+
+	// Yoast indexable fallback: when no plugin-specific meta was found, read the
+	// effective value Yoast actually serves (covers global-template defaults).
+	if ( ( $title === '' || $desc === '' || $kw === '' ) && defined( 'WPSEO_VERSION' ) ) {
+		global $wpdb;
+		$tbl     = $wpdb->prefix . 'yoast_indexable';
+		$tbl_esc = esc_sql( $tbl ); // safe to interpolate as an identifier.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- existence check on Yoast indexable table.
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $tbl ) ) === $tbl ) {
+			$idx_type = ( $type === 'post' ) ? 'post' : 'term';
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- per-object Yoast fallback read.
+			$row = $wpdb->get_row( $wpdb->prepare(
+				"SELECT title, description, primary_focus_keyword FROM `{$tbl_esc}` WHERE object_id = %d AND object_type = %s LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $tbl_esc is esc_sql()-wrapped.
+				(int) $id, $idx_type
+			) );
+			if ( $row ) {
+				$title = $pick( $title, isset( $row->title )                 ? $row->title                 : '' );
+				$desc  = $pick( $desc,  isset( $row->description )           ? $row->description           : '' );
+				$kw    = $pick( $kw,    isset( $row->primary_focus_keyword ) ? $row->primary_focus_keyword : '' );
+			}
+		}
+	}
+
+	return array( 'title' => (string) $title, 'desc' => (string) $desc, 'kw' => (string) $kw );
+}
+
+/* ============================================================
+ * 3. URL -> OBJECT RESOLVER
+ * Returns: array( 'type' => 'post'|'term', 'id' => int,
+ *                 'taxonomy' => string|null ) or false
+ * ============================================================ */
+function seobulkkit_meta_resolve_url( $raw_url ) {
+	$raw_url = trim( $raw_url );
+	// Strip stray sentence-ending punctuation some CSV/DOCX sources leave
+	// attached to a URL (e.g. "...new-order/." when the URL was the last
+	// word of a sentence) — never legitimately part of a WordPress permalink.
+	$raw_url = rtrim( $raw_url, '.,;:!?' );
+	if ( $raw_url === '' ) {
+		return false;
+	}
+
+	// Normalise scheme + host to this site so http/https and
+	// www/non-www mismatches in the CSV still match.
+	$home      = home_url();
+	$home_parts = wp_parse_url( $home );
+	$url_parts  = wp_parse_url( $raw_url );
+
+	if ( empty( $url_parts['path'] ) && ! empty( $url_parts['host'] ) ) {
+		$url_parts['path'] = '/';
+	}
+
+	$path  = isset( $url_parts['path'] ) ? $url_parts['path'] : $raw_url;
+	$rebuilt = trailingslashit( $home ) . ltrim( $path, '/' );
+	$rebuilt = preg_replace( '#(?<!:)//+#', '/', $rebuilt );
+
+	// (a) Static front page or home URL.
+	$path_only = trim( $path, '/' );
+	if ( $path_only === '' ) {
+		$front = (int) get_option( 'page_on_front' );
+		if ( $front ) {
+			return array( 'type' => 'post', 'id' => $front, 'taxonomy' => null );
+		}
+		return false; // posts page / blog index has no editable post object
+	}
+
+	// (b) Posts, pages, custom post types via WordPress rewrite rules.
+	$post_id = url_to_postid( $rebuilt );
+	if ( ! $post_id ) {
+		$post_id = url_to_postid( $raw_url );
+	}
+	if ( $post_id ) {
+		return array( 'type' => 'post', 'id' => $post_id, 'taxonomy' => null );
+	}
+
+	// (b1) WordPress blog posts ('post' type) — url_to_postid() can return 0 for
+	// individual blog posts when a "Posts page" is configured (Settings > Reading),
+	// because WordPress registers conflicting rewrite rules for the /blog/ prefix.
+	// get_page_by_path() uses WordPress's own slug lookup and is not affected by
+	// rewrite-rule issues, so it reliably catches these cases.
+	$path_slug = basename( untrailingslashit( $path_only ) );
+	if ( $path_slug !== '' ) {
+		$blog_post = get_page_by_path( $path_slug, OBJECT, 'post' );
+		if ( $blog_post && 'publish' === $blog_post->post_status ) {
+			$bp_link = get_permalink( $blog_post->ID );
+			if ( $bp_link ) {
+				$bp_path = trim( (string) wp_parse_url( $bp_link, PHP_URL_PATH ), '/' );
+				if ( $bp_path === $path_only ) {
+					return array( 'type' => 'post', 'id' => (int) $blog_post->ID, 'taxonomy' => null );
+				}
+			}
+		}
+	}
+
+	// (b2) Fallback: url_to_postid() misses many custom post types because their
+	// rewrite rules are not registered at the time the resolver runs (e.g. CPTs
+	// built by page builders, WPCode snippets, or plugins without flush).
+	// Try matching the last path segment as a post_name across ALL public post types.
+	$slug      = basename( untrailingslashit( $path_only ) );
+	$cpt_names = get_post_types( array( 'public' => true ), 'names' );
+	if ( ! empty( $slug ) && ! empty( $cpt_names ) ) {
+		global $wpdb;
+		// Build a fully prepared IN() clause: one %s placeholder per post type so
+		// every value is passed through $wpdb->prepare() rather than interpolated.
+		$cpt_list     = array_values( $cpt_names );
+		$placeholders = implode( ', ', array_fill( 0, count( $cpt_list ), '%s' ) );
+
+		$cache_key = 'seobulkkit_resolve_' . md5( $slug . '|' . implode( ',', $cpt_list ) );
+		$found     = wp_cache_get( $cache_key, 'seo_bulk_kit' );
+		if ( false === $found ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- no core API resolves an arbitrary slug across all public CPTs; result is cached below.
+			$found = $wpdb->get_row(
+				$wpdb->prepare(
+					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- {$placeholders} holds only %s tokens (one per post type); every value is passed to prepare(). {$wpdb->posts} is a safe core property.
+					"SELECT ID, post_name, post_type FROM {$wpdb->posts} WHERE post_name = %s AND post_type IN ( {$placeholders} ) AND post_status = 'publish' LIMIT 1",
+					array_merge( array( $slug ), $cpt_list )
+				)
+			);
+			wp_cache_set( $cache_key, $found, 'seo_bulk_kit', 300 );
+		}
+		if ( $found ) {
+			// Verify the resolved permalink actually matches the requested path
+			// to avoid a false positive when two CPTs share the same slug.
+			$permalink = get_permalink( (int) $found->ID );
+			if ( $permalink ) {
+				$resolved_path = trim( (string) wp_parse_url( $permalink, PHP_URL_PATH ), '/' );
+				if ( $resolved_path === $path_only ) {
+					return array( 'type' => 'post', 'id' => (int) $found->ID, 'taxonomy' => null );
+				}
+			}
+			// Permalink didn't match — hold this as a fallback but check taxonomies first.
+			// A URL like /product-category/beer/ shares the slug "beer" with a product post,
+			// so we must not return the post here without giving taxonomy terms a chance.
+			$cpt_fallback = array( 'type' => 'post', 'id' => (int) $found->ID, 'taxonomy' => null );
+		}
+
+		// (b3) Some CPTs use a path prefix, e.g. /services/bridgestone-tyres/.
+		// If the slug alone did not match, try the full path broken into segments.
+		$segments = array_filter( explode( '/', $path_only ) );
+		if ( count( $segments ) > 1 ) {
+			$last_slug   = end( $segments );
+			$cache_key2  = 'seobulkkit_resolve_' . md5( $last_slug . '|' . implode( ',', $cpt_list ) );
+			$found2      = wp_cache_get( $cache_key2, 'seo_bulk_kit' );
+			if ( false === $found2 ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- no core API resolves an arbitrary slug across all public CPTs; result is cached below.
+				$found2 = $wpdb->get_row(
+					$wpdb->prepare(
+						// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- {$placeholders} holds only %s tokens (one per post type); every value is passed to prepare(). {$wpdb->posts} is a safe core property.
+						"SELECT ID FROM {$wpdb->posts} WHERE post_name = %s AND post_type IN ( {$placeholders} ) AND post_status = 'publish' LIMIT 1",
+						array_merge( array( $last_slug ), $cpt_list )
+					)
+				);
+				wp_cache_set( $cache_key2, $found2, 'seo_bulk_kit', 300 );
+			}
+			if ( $found2 ) {
+				// Also hold as fallback; check taxonomies first.
+				if ( ! isset( $cpt_fallback ) ) {
+					$cpt_fallback = array( 'type' => 'post', 'id' => (int) $found2->ID, 'taxonomy' => null );
+				}
+			}
+		}
+	}
+	// (c) Taxonomy terms (category, tag, product_cat, and any other public taxonomy).
+	// Checked BEFORE the CPT fallback so /product-category/beer/ resolves to the
+	// taxonomy term even when a product with slug "beer" also exists.
+	$taxonomies = get_taxonomies( array( 'public' => true ), 'names' );
+	foreach ( $taxonomies as $tax ) {
+		$term = get_term_by( 'slug', $slug, $tax );
+		if ( $term && ! is_wp_error( $term ) ) {
+			$link = get_term_link( $term, $tax );
+			if ( ! is_wp_error( $link ) ) {
+				$link_path = trim( (string) wp_parse_url( $link, PHP_URL_PATH ), '/' );
+				if ( $link_path === $path_only ) {
+					return array( 'type' => 'term', 'id' => (int) $term->term_id, 'taxonomy' => $tax );
+				}
+			}
+		}
+	}
+
+	// (d) CPT fallback: slug matched a post but permalink path didn't match exactly
+	// (e.g. a CPT with a base prefix like /services/detail/). Taxonomy check above
+	// already ran and found nothing, so it is safe to return the CPT post now.
+	if ( isset( $cpt_fallback ) ) {
+		return $cpt_fallback;
+	}
+
+	return false;
+}
+
+/* ============================================================
+ * 4. WRITE META TO EVERY ACTIVE SEO PLUGIN
+ * ============================================================ */
+ 
+ /**
+ * Normalize Yoast variable placeholders before writing to the database.
+ * Yoast stores variables as %%variable%% (double percent signs).
+ * This converts single %variable% → %%variable%% so that CSVs using
+ * either format always save in the correct Yoast database format.
+ * Already-doubled %%variable%% values are left untouched.
+ */
+
+function seobulkkit_normalize_yoast_vars( $value ) {
+    // Match %word% only when NOT already surrounded by extra % signs.
+    return preg_replace( '/(?<!%)%([a-z][a-z0-9_]*)%(?!%)/', '%%$1%%', $value );
+}
+
+/**
+ * Clear page caches from common caching plugins after bulk meta updates.
+ * Called once when a batch job finishes (done: true).
+ */
+function seobulkkit_clear_page_caches() {
+    // WP Rocket
+    if ( function_exists( 'rocket_clean_domain' ) ) {
+        rocket_clean_domain();
+    }
+    if ( function_exists( 'rocket_clean_minify' ) ) {
+        rocket_clean_minify();
+    }
+    // WP Fastest Cache
+    if ( class_exists( 'WpFastestCache' ) ) {
+        $wpfc = new WpFastestCache();
+        $wpfc->deleteCache();
+    }
+    // W3 Total Cache
+    if ( function_exists( 'w3tc_flush_all' ) ) {
+        w3tc_flush_all();
+    }
+    // WP Super Cache
+    if ( function_exists( 'wp_cache_clear_cache' ) ) {
+        wp_cache_clear_cache();
+    }
+    // LiteSpeed Cache
+    if ( class_exists( 'LiteSpeed_Cache_API' ) && method_exists( 'LiteSpeed_Cache_API', 'purge_all' ) ) {
+        LiteSpeed_Cache_API::purge_all();
+    }
+    // Autoptimize
+    if ( class_exists( 'autoptimizeCache' ) && method_exists( 'autoptimizeCache', 'clearall' ) ) {
+        autoptimizeCache::clearall();
+    }
+}
+
+/**
+ * Sync updated title/description into Yoast's indexable table.
+ * Yoast 14+ serves <title> and <meta description> from yoast_indexable, not
+ * directly from post meta / wpseo_taxonomy_meta, so we must update it too —
+ * exactly as Yoast's own admin save does.
+ *
+ * Strategy: UPDATE the existing row directly (immediate effect, no rebuild lag).
+ * If no row exists yet, DELETE is a no-op and Yoast will create the indexable
+ * from the updated meta on the next front-end request.
+ *
+ * @param int    $object_id   Post ID or term ID.
+ * @param string $object_type 'post' or 'term'.
+ * @param string $title       Raw Yoast title (with %%sep%% etc.), empty to skip.
+ * @param string $desc        Raw Yoast description, empty to skip.
+ */
+function seobulkkit_yoast_clear_indexable( $object_id, $object_type, $title = '', $desc = '', $kw = '' ) {
+	if ( ! defined( 'WPSEO_VERSION' ) ) {
+		return;
+	}
+	global $wpdb;
+	$table     = $wpdb->prefix . 'yoast_indexable';
+	$table_esc = esc_sql( $table ); // safe to interpolate as an identifier.
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- schema check on Yoast table existence.
+	if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+		return;
+	}
+
+	$data   = array();
+	$format = array();
+	if ( $title !== '' ) { $data['title'] = $title; $format[] = '%s'; }
+	if ( $desc !== '' )  { $data['description'] = $desc; $format[] = '%s'; }
+	if ( $kw !== '' )    { $data['primary_focus_keyword'] = $kw; $format[] = '%s'; }
+
+	if ( ! empty( $data ) ) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$updated = $wpdb->update(
+			$table,
+			$data,
+			array( 'object_id' => (int) $object_id, 'object_type' => $object_type ),
+			$format,
+			array( '%d', '%s' )
+		);
+		if ( $updated !== false ) {
+			// Clear the stale SEO score so the post list shows "not analysed" rather
+			// than a cached score that no longer reflects the updated keyword/title.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->query( $wpdb->prepare(
+				"UPDATE `{$table_esc}` SET `primary_focus_keyword_score` = NULL WHERE `object_id` = %d AND `object_type` = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table_esc is esc_sql()-wrapped.
+				(int) $object_id, $object_type
+			) );
+		}
+		// If no row existed yet, delete (no-op) so Yoast builds it fresh from meta.
+		if ( $updated === 0 ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->delete( $table, array( 'object_id' => (int) $object_id, 'object_type' => $object_type ), array( '%d', '%s' ) );
+		}
+	} else {
+		// No title or desc — just delete so Yoast rebuilds from meta.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->delete( $table, array( 'object_id' => (int) $object_id, 'object_type' => $object_type ), array( '%d', '%s' ) );
+	}
+}
+
+function seobulkkit_meta_write_post_meta( $post_id, $title, $desc, $kw = '' ) {
+	$title = trim( (string) $title );
+	$desc  = trim( (string) $desc );
+	$kw    = trim( (string) $kw );
+
+	// ----- Yoast SEO -----
+	if ( defined( 'WPSEO_VERSION' ) || class_exists( 'WPSEO_Options' ) ) {
+		if ( $title !== '' ) {
+			update_post_meta( $post_id, '_yoast_wpseo_title', seobulkkit_normalize_yoast_vars( $title ) );
+		}
+		if ( $desc !== '' ) {
+			update_post_meta( $post_id, '_yoast_wpseo_metadesc', seobulkkit_normalize_yoast_vars( $desc ) );
+		}
+		if ( $kw !== '' ) {
+			// Yoast stores one primary keyphrase; use the first value if comma-separated.
+			$yoast_kw = trim( explode( ',', $kw )[0] );
+			update_post_meta( $post_id, '_yoast_wpseo_focuskw', $yoast_kw );
+		}
+		// Sync Yoast's indexable table so the front-end picks up the new values immediately.
+		seobulkkit_yoast_clear_indexable(
+			$post_id, 'post',
+			$title !== '' ? seobulkkit_normalize_yoast_vars( $title ) : '',
+			$desc  !== '' ? seobulkkit_normalize_yoast_vars( $desc )  : '',
+			$kw    !== '' ? trim( explode( ',', $kw )[0] )            : ''
+		);
+	}
+
+	// ----- Rank Math -----
+	if ( class_exists( 'RankMath' ) ) {
+		$rm_touched = false;
+		if ( $title !== '' ) {
+			update_post_meta( $post_id, 'rank_math_title', $title );
+			$rm_touched = true;
+		}
+		if ( $desc !== '' ) {
+			update_post_meta( $post_id, 'rank_math_description', $desc );
+			$rm_touched = true;
+		}
+		if ( $kw !== '' ) {
+			// Rank Math natively stores comma-separated multiple focus keywords.
+			update_post_meta( $post_id, 'rank_math_focus_keyword', $kw );
+			$rm_touched = true;
+		}
+		// Clear stale cached score so the list doesn't show wrong data after meta changes.
+		if ( $rm_touched ) {
+			delete_post_meta( $post_id, 'rank_math_seo_score' );
+		}
+	}
+
+	// ----- SEOPress -----
+	if ( defined( 'SEOPRESS_VERSION' ) || class_exists( 'SeoPress_Admin_Init' ) ) {
+		if ( $title !== '' ) {
+			update_post_meta( $post_id, '_seopress_titles_title', $title );
+		}
+		if ( $desc !== '' ) {
+			update_post_meta( $post_id, '_seopress_titles_desc', $desc );
+		}
+		if ( $kw !== '' ) {
+			update_post_meta( $post_id, '_seopress_analysis_target_kw', trim( explode( ',', $kw )[0] ) );
+		}
+	}
+
+	// ----- All in One SEO (v4, custom DB table via its own model) -----
+	if ( class_exists( '\\AIOSEO\\Plugin\\Common\\Models\\Post' ) ) {
+		try {
+			$aioseo_post = \AIOSEO\Plugin\Common\Models\Post::getPost( $post_id );
+			if ( $aioseo_post ) {
+				$aioseo_post->post_id = $post_id;
+				if ( $title !== '' ) {
+					$aioseo_post->title = $title;
+				}
+				if ( $desc !== '' ) {
+					$aioseo_post->description = $desc;
+				}
+				$aioseo_post->save();
+			}
+		} catch ( \Throwable $e ) {
+			// Fallback to legacy AIOSEO post meta if the model fails.
+			if ( $title !== '' ) {
+				update_post_meta( $post_id, '_aioseo_title', $title );
+			}
+			if ( $desc !== '' ) {
+				update_post_meta( $post_id, '_aioseo_description', $desc );
+			}
+		}
+	}
+
+	// ----- SmartCrawl -----
+	if ( seobulkkit_meta_smartcrawl_active() ) {
+		if ( $title !== '' ) {
+			update_post_meta( $post_id, '_wds_title', $title );
+		}
+		if ( $desc !== '' ) {
+			update_post_meta( $post_id, '_wds_metadesc', $desc );
+		}
+	}
+
+	// ----- The SEO Framework (uses legacy Genesis keys) -----
+	if ( seobulkkit_meta_tsf_active() ) {
+		if ( $title !== '' ) {
+			update_post_meta( $post_id, '_genesis_title', $title );
+			// Tell TSF the title already excludes the site name, so it outputs it verbatim.
+			update_post_meta( $post_id, '_tsf_title_no_blogname', 1 );
+		}
+		if ( $desc !== '' ) {
+			update_post_meta( $post_id, '_genesis_description', $desc );
+		}
+	}
+
+	// ----- SiteSEO (forked from SEOPress, same key naming with _siteseo_ prefix) -----
+	if ( seobulkkit_meta_siteseo_active() ) {
+		if ( $title !== '' ) {
+			update_post_meta( $post_id, '_siteseo_titles_title', $title );
+		}
+		if ( $desc !== '' ) {
+			update_post_meta( $post_id, '_siteseo_titles_desc', $desc );
+		}
+		if ( $kw !== '' ) {
+			update_post_meta( $post_id, '_siteseo_analysis_target_kw', trim( explode( ',', $kw )[0] ) );
+		}
+	}
+}
+
+function seobulkkit_meta_write_term_meta( $term_id, $taxonomy, $title, $desc, $kw = '' ) {
+	$title = trim( (string) $title );
+	$desc  = trim( (string) $desc );
+	$kw    = trim( (string) $kw );
+
+	// ----- Yoast SEO (term meta lives in one option array) -----
+	// NOTE: 'wpseo_taxonomy_meta' is Yoast SEO's OWN option name, not ours. We read
+	// and update it on purpose so the SEO title/description we set show up in Yoast.
+	// It must keep Yoast's exact name; prefixing it would break the integration.
+	if ( defined( 'WPSEO_VERSION' ) || class_exists( 'WPSEO_Options' ) ) {
+		$tax_meta = get_option( 'wpseo_taxonomy_meta', array() );
+		if ( ! is_array( $tax_meta ) ) {
+			$tax_meta = array();
+		}
+		if ( ! isset( $tax_meta[ $taxonomy ] ) ) {
+			$tax_meta[ $taxonomy ] = array();
+		}
+		if ( ! isset( $tax_meta[ $taxonomy ][ $term_id ] ) ) {
+			$tax_meta[ $taxonomy ][ $term_id ] = array();
+		}
+		if ( $title !== '' ) {
+			$tax_meta[ $taxonomy ][ $term_id ]['wpseo_title'] = seobulkkit_normalize_yoast_vars( $title );
+		}
+		if ( $desc !== '' ) {
+			$tax_meta[ $taxonomy ][ $term_id ]['wpseo_desc'] = seobulkkit_normalize_yoast_vars( $desc );
+		}
+		if ( $kw !== '' ) {
+			$tax_meta[ $taxonomy ][ $term_id ]['wpseo_focuskw'] = trim( explode( ',', $kw )[0] );
+		}
+		update_option( 'wpseo_taxonomy_meta', $tax_meta );
+		// Sync Yoast's indexable table so the front-end picks up the new values immediately.
+		seobulkkit_yoast_clear_indexable(
+			$term_id, 'term',
+			$title !== '' ? seobulkkit_normalize_yoast_vars( $title ) : '',
+			$desc  !== '' ? seobulkkit_normalize_yoast_vars( $desc )  : '',
+			$kw    !== '' ? trim( explode( ',', $kw )[0] )            : ''
+		);
+	}
+
+	// ----- Rank Math -----
+	if ( class_exists( 'RankMath' ) ) {
+		$rm_touched = false;
+		if ( $title !== '' ) {
+			update_term_meta( $term_id, 'rank_math_title', $title );
+			$rm_touched = true;
+		}
+		if ( $desc !== '' ) {
+			update_term_meta( $term_id, 'rank_math_description', $desc );
+			$rm_touched = true;
+		}
+		if ( $kw !== '' ) {
+			update_term_meta( $term_id, 'rank_math_focus_keyword', $kw );
+			$rm_touched = true;
+		}
+		if ( $rm_touched ) {
+			delete_term_meta( $term_id, 'rank_math_seo_score' );
+		}
+	}
+
+	// ----- SEOPress -----
+	if ( defined( 'SEOPRESS_VERSION' ) || class_exists( 'SeoPress_Admin_Init' ) ) {
+		if ( $title !== '' ) {
+			update_term_meta( $term_id, '_seopress_titles_title', $title );
+		}
+		if ( $desc !== '' ) {
+			update_term_meta( $term_id, '_seopress_titles_desc', $desc );
+		}
+		if ( $kw !== '' ) {
+			update_term_meta( $term_id, '_seopress_analysis_target_kw', trim( explode( ',', $kw )[0] ) );
+		}
+	}
+
+	// ----- All in One SEO (terms) -----
+	if ( class_exists( '\\AIOSEO\\Plugin\\Common\\Models\\Term' ) ) {
+		try {
+			$aioseo_term = \AIOSEO\Plugin\Common\Models\Term::getTerm( $term_id );
+			if ( $aioseo_term ) {
+				$aioseo_term->term_id = $term_id;
+				if ( $title !== '' ) {
+					$aioseo_term->title = $title;
+				}
+				if ( $desc !== '' ) {
+					$aioseo_term->description = $desc;
+				}
+				$aioseo_term->save();
+			}
+		} catch ( \Throwable $e ) {
+			if ( $title !== '' ) {
+				update_term_meta( $term_id, '_aioseo_title', $title );
+			}
+			if ( $desc !== '' ) {
+				update_term_meta( $term_id, '_aioseo_description', $desc );
+			}
+		}
+	}
+
+	// ----- SmartCrawl (write term meta and the legacy taxonomy option) -----
+	// NOTE: 'wds_taxonomy_meta' is SmartCrawl's OWN option name, not ours. We read
+	// and update it on purpose so our title/description appear in SmartCrawl. It must
+	// keep SmartCrawl's exact name; prefixing it would break the integration.
+	if ( seobulkkit_meta_smartcrawl_active() ) {
+		if ( $title !== '' ) {
+			update_term_meta( $term_id, '_wds_title', $title );
+		}
+		if ( $desc !== '' ) {
+			update_term_meta( $term_id, '_wds_metadesc', $desc );
+		}
+
+		$wds_tax = get_option( 'wds_taxonomy_meta', array() );
+		if ( ! is_array( $wds_tax ) ) {
+			$wds_tax = array();
+		}
+		if ( ! isset( $wds_tax[ $taxonomy ] ) ) {
+			$wds_tax[ $taxonomy ] = array();
+		}
+		if ( ! isset( $wds_tax[ $taxonomy ][ $term_id ] ) ) {
+			$wds_tax[ $taxonomy ][ $term_id ] = array();
+		}
+		if ( $title !== '' ) {
+			$wds_tax[ $taxonomy ][ $term_id ]['wds_title'] = $title;
+		}
+		if ( $desc !== '' ) {
+			$wds_tax[ $taxonomy ][ $term_id ]['wds_desc'] = $desc;
+		}
+		update_option( 'wds_taxonomy_meta', $wds_tax );
+	}
+
+	// ----- SiteSEO term meta -----
+	if ( seobulkkit_meta_siteseo_active() ) {
+		if ( $title !== '' ) {
+			update_term_meta( $term_id, '_siteseo_titles_title', $title );
+		}
+		if ( $desc !== '' ) {
+			update_term_meta( $term_id, '_siteseo_titles_desc', $desc );
+		}
+		if ( $kw !== '' ) {
+			update_term_meta( $term_id, '_siteseo_analysis_target_kw', trim( explode( ',', $kw )[0] ) );
+		}
+	}
+}
+
+/**
+ * The dedicated uploads subfolder (inside wp-content/uploads) where this plugin
+ * keeps its CSV imports and reports — never inside the plugin folder itself.
+ */
+function seobulkkit_upload_subdir() {
+	return 'digigyan-seo-toolkit';
+}
+
+/**
+ * Move an uploaded CSV through WordPress core's uploader.
+ *
+ * Uses wp_handle_upload() so the file passes core's built-in upload security
+ * checks instead of being moved manually by the plugin. A scoped filter makes
+ * sure a correctly named .csv is accepted even on servers that report the temp
+ * file as text/plain, and a second scoped filter stores the file inside a
+ * dedicated uploads/digigyan-seo-toolkit/ subfolder (not the default year/month path).
+ *
+ * @param string $file_key Key inside $_FILES, e.g. 'seobulkkit_meta_csv'.
+ * @return array|WP_Error  The wp_handle_upload() result array, or WP_Error on failure.
+ */
+/* ============================================================
+ * XLSX → rows (ZipArchive + SimpleXML, no extra library needed)
+ * ============================================================ */
+function seobulkkit_xlsx_to_rows( $path ) {
+	if ( ! class_exists( 'ZipArchive' ) ) {
+		return new WP_Error( 'no_zip', 'The ZipArchive PHP extension is required to read XLSX files. Please upload a CSV instead.' );
+	}
+	$zip = new ZipArchive();
+	if ( $zip->open( $path ) !== true ) {
+		return new WP_Error( 'bad_xlsx', 'Could not open the XLSX file. Please check it is a valid Excel file.' );
+	}
+
+	// Build shared-strings table.
+	$shared = array();
+	$ss_xml = $zip->getFromName( 'xl/sharedStrings.xml' );
+	if ( $ss_xml !== false ) {
+		$ss_dom = simplexml_load_string( $ss_xml );
+		if ( $ss_dom ) {
+			foreach ( $ss_dom->si as $si ) {
+				if ( isset( $si->t ) ) {
+					$shared[] = (string) $si->t;
+				} else {
+					$text = '';
+					foreach ( $si->r as $r ) {
+						$text .= isset( $r->t ) ? (string) $r->t : '';
+					}
+					$shared[] = $text;
+				}
+			}
+		}
+	}
+
+	// Resolve the first worksheet path via workbook relationships.
+	$sheet_file = 'xl/worksheets/sheet1.xml';
+	$wb_rels    = $zip->getFromName( 'xl/_rels/workbook.xml.rels' );
+	if ( $wb_rels !== false ) {
+		$rels = simplexml_load_string( $wb_rels );
+		if ( $rels ) {
+			foreach ( $rels->Relationship as $rel ) {
+				if ( strpos( (string) $rel['Type'], '/worksheet' ) !== false ) {
+					$t          = (string) $rel['Target'];
+					$sheet_file = ( strpos( $t, 'xl/' ) === 0 ) ? $t : 'xl/' . $t;
+					break;
+				}
+			}
+		}
+	}
+
+	$sheet_xml = $zip->getFromName( $sheet_file );
+	$zip->close();
+
+	if ( $sheet_xml === false ) {
+		return new WP_Error( 'no_sheet', 'Could not read sheet data from the XLSX file.' );
+	}
+	$sheet = simplexml_load_string( $sheet_xml );
+	if ( ! $sheet ) {
+		return new WP_Error( 'bad_sheet', 'Could not parse the XLSX sheet data.' );
+	}
+
+	$rows = array();
+	foreach ( $sheet->sheetData->row as $row_el ) {
+		$row_data = array();
+		$last_col = 0;
+
+		foreach ( $row_el->c as $cell ) {
+			// Decode column index from the cell reference (A1→0, B1→1 …).
+			preg_match( '/^([A-Z]+)/', (string) $cell['r'], $m );
+			$col_index = 0;
+			if ( ! empty( $m[1] ) ) {
+				foreach ( str_split( $m[1] ) as $ch ) {
+					$col_index = $col_index * 26 + ( ord( $ch ) - 64 );
+				}
+			}
+			$col_index--;
+
+			while ( $last_col < $col_index ) {
+				$row_data[] = '';
+				$last_col++;
+			}
+
+			$type  = isset( $cell['t'] ) ? (string) $cell['t'] : '';
+			$value = '';
+			if ( $type === 's' ) {
+				$idx   = isset( $cell->v ) ? (int) (string) $cell->v : 0;
+				$value = isset( $shared[ $idx ] ) ? $shared[ $idx ] : '';
+			} elseif ( $type === 'inlineStr' ) {
+				$value = isset( $cell->is->t ) ? (string) $cell->is->t : '';
+			} elseif ( $type === 'b' ) {
+				$value = ( (string) $cell->v === '1' ) ? 'TRUE' : 'FALSE';
+			} else {
+				$value = isset( $cell->v ) ? (string) $cell->v : '';
+			}
+
+			$row_data[] = $value;
+			$last_col   = $col_index + 1;
+		}
+
+		if ( array_filter( $row_data, static function ( $v ) { return $v !== ''; } ) ) {
+			$rows[] = $row_data;
+		}
+	}
+
+	return $rows;
+}
+
+function seobulkkit_xlsx_to_csv( $xlsx_path, $csv_path ) {
+	$rows = seobulkkit_xlsx_to_rows( $xlsx_path );
+	if ( is_wp_error( $rows ) ) {
+		return $rows;
+	}
+	$fh = fopen( $csv_path, 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+	if ( ! $fh ) {
+		return new WP_Error( 'write_fail', 'Could not write the temporary CSV file.' );
+	}
+	fwrite( $fh, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+	foreach ( $rows as $row ) {
+		fputcsv( $fh, $row );
+	}
+	fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	return true;
+}
+
+function seobulkkit_handle_csv_upload( $file_key ) {
+	if ( ! function_exists( 'wp_handle_upload' ) ) {
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+	}
+	// phpcs:ignore WordPress.Security.NonceVerification.Missing -- the upload nonce is verified by the calling handler before this helper runs.
+	if ( empty( $_FILES[ $file_key ] ) || ! isset( $_FILES[ $file_key ]['name'] ) ) {
+		return new WP_Error( 'seobulkkit_no_file', 'No file was uploaded.' );
+	}
+
+	// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- nonce verified by all callers; filename used only for extension detection, not as a filesystem path.
+	$is_xlsx = isset( $_FILES[ $file_key ]['name'] ) && preg_match( '/\.xlsx$/i', (string) $_FILES[ $file_key ]['name'] );
+
+	$type_filter = static function ( $info, $file, $filename ) {
+		if ( preg_match( '/\.csv$/i', (string) $filename ) ) {
+			$info['ext']  = 'csv';
+			$info['type'] = 'text/csv';
+		} elseif ( preg_match( '/\.xlsx$/i', (string) $filename ) ) {
+			$info['ext']  = 'xlsx';
+			$info['type'] = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+		}
+		return $info;
+	};
+	add_filter( 'wp_check_filetype_and_ext', $type_filter, 10, 3 );
+
+	$sub           = seobulkkit_upload_subdir();
+	$subdir_filter = static function ( $dirs ) use ( $sub ) {
+		$dirs['subdir'] = '/' . $sub;
+		$dirs['path']   = $dirs['basedir'] . '/' . $sub;
+		$dirs['url']    = $dirs['baseurl'] . '/' . $sub;
+		return $dirs;
+	};
+	add_filter( 'upload_dir', $subdir_filter );
+
+	$overrides = array(
+		'test_form' => false,
+		'mimes'     => array(
+			'csv'  => 'text/csv',
+			'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+		),
+	);
+	// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.NonceVerification.Missing -- nonce is verified by the calling handler; the $_FILES entry is validated, sanitized and moved by wp_handle_upload().
+	$result = wp_handle_upload( $_FILES[ $file_key ], $overrides );
+
+	remove_filter( 'upload_dir', $subdir_filter );
+	remove_filter( 'wp_check_filetype_and_ext', $type_filter, 10 );
+
+	if ( ! is_array( $result ) || ! empty( $result['error'] ) || empty( $result['file'] ) ) {
+		$msg = ( is_array( $result ) && ! empty( $result['error'] ) ) ? $result['error'] : 'Could not save the uploaded file. Check uploads folder permissions.';
+		return new WP_Error( 'seobulkkit_upload_failed', $msg );
+	}
+
+	// Drop a silent index.php so the folder cannot be browsed directly.
+	$index = trailingslashit( dirname( $result['file'] ) ) . 'index.php';
+	if ( ! file_exists( $index ) ) {
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		file_put_contents( $index, "<?php\n// Silence is golden.\n" );
+	}
+
+	// Convert XLSX to a temporary CSV so all downstream logic stays unchanged.
+	if ( $is_xlsx ) {
+		$csv_path = preg_replace( '/\.xlsx$/i', '.csv', $result['file'] );
+		$conv     = seobulkkit_xlsx_to_csv( $result['file'], $csv_path );
+		wp_delete_file( $result['file'] ); // remove the uploaded xlsx
+		if ( is_wp_error( $conv ) ) {
+			return $conv;
+		}
+		$result['file'] = $csv_path;
+		$result['url']  = str_replace( '.xlsx', '.csv', $result['url'] );
+		$result['type'] = 'text/csv';
+	}
+
+	return $result;
+}
+
+/* ============================================================
+ * 5. HANDLE CSV UPLOAD (creates the job)
+ * ============================================================ */
+function seobulkkit_meta_handle_upload() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return 'You do not have permission to do this.';
+	}
+	if ( ! isset( $_POST['seobulkkit_meta_upload_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['seobulkkit_meta_upload_nonce'] ) ), 'seobulkkit_meta_upload' ) ) {
+		return 'Security check failed. Please reload and try again.';
+	}
+	if ( empty( $_FILES['seobulkkit_meta_csv']['tmp_name'] ) ) {
+		return 'No file was uploaded.';
+	}
+
+	$name = isset( $_FILES['seobulkkit_meta_csv']['name'] ) ? sanitize_file_name( wp_unslash( $_FILES['seobulkkit_meta_csv']['name'] ) ) : 'import.csv';
+
+	if ( ! preg_match( '/\.(csv|xlsx)$/i', $name ) ) {
+		return 'Please upload a .csv or .xlsx file.';
+	}
+
+	$upload = seobulkkit_handle_csv_upload( 'seobulkkit_meta_csv' );
+	if ( is_wp_error( $upload ) ) {
+		return $upload->get_error_message();
+	}
+	$dest     = $upload['file'];
+	$dest_dir = dirname( $dest );
+
+	// Normalize line endings (handles Windows \r\n and classic Mac \r) and strip BOM,
+	// so fgetcsv reads every row regardless of how the CSV was exported.
+	$raw = file_get_contents( $dest );
+	if ( $raw !== false ) {
+		$raw = preg_replace( '/^\xEF\xBB\xBF/', '', $raw );
+		$raw = str_replace( array( "\r\n", "\r" ), "\n", $raw );
+		file_put_contents( $dest, $raw );
+	}
+
+	// Count data rows and detect a header. Also map "Suggested" columns when present.
+	$total      = 0;
+	$has_header = false;
+	$col_title  = 1; // default positional — used only when no header row is present
+	$col_desc   = 2;
+	$col_kw     = -1; // focus keyword — optional, always header-detected (no positional default)
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- CSV streaming; no WP_Filesystem equivalent.
+	if ( ( $fh = fopen( $dest, 'r' ) ) !== false ) {
+		$first = fgetcsv( $fh );
+		if ( $first !== false ) {
+			// Strip UTF-8 BOM from the first cell.
+			if ( isset( $first[0] ) ) {
+				$first[0] = preg_replace( '/^\xEF\xBB\xBF/', '', $first[0] );
+			}
+			$cell0 = isset( $first[0] ) ? strtolower( trim( $first[0] ) ) : '';
+			// Header if the first cell is not a URL (no http and no leading slash).
+			if ( strpos( $cell0, 'http' ) !== 0 && strpos( $cell0, '/' ) !== 0 ) {
+				$has_header = true;
+				// Reset to -1: columns must be found by keyword; positional defaults
+				// do not apply when a header row is present, to prevent wrong-file uploads
+				// (e.g. an H1 Fixer CSV) from silently writing garbage to meta fields.
+				$col_title = -1;
+				$col_desc  = -1;
+				// Scan each header cell for keyword-based column mapping.
+				foreach ( $first as $ci => $cell ) {
+					$h = strtolower( $cell );
+					// "current"/"existing"/"old" columns are excluded everywhere below: audit
+					// sheets commonly pair a before/after column (e.g. "Current Focus
+					// Keyphrase" + "Recommended Focus Keyphrase"), and only the new/target
+					// value should ever be written — never the "before" snapshot.
+					$is_before_col = ( strpos( $h, 'current' ) !== false || strpos( $h, 'existing' ) !== false || strpos( $h, 'old' ) !== false );
+					if ( strpos( $h, 'title' ) !== false && ! $is_before_col ) {
+						$col_title = $ci;
+					} elseif ( strpos( $h, 'desc' ) !== false && ! $is_before_col ) {
+						$col_desc = $ci;
+					} elseif (
+						! $is_before_col &&
+						strpos( $h, 'title' ) === false &&
+						strpos( $h, 'desc' ) === false &&
+						(
+							strpos( $h, 'focus keyword' ) !== false ||
+							strpos( $h, 'focus kw' ) !== false ||
+							strpos( $h, 'focuskw' ) !== false ||
+							strpos( $h, 'primary keyword' ) !== false ||
+							strpos( $h, 'primary keyphrase' ) !== false ||
+							strpos( $h, 'focus keyphrase' ) !== false ||
+							strpos( $h, 'keyphrase' ) !== false ||
+							strpos( $h, 'keyword' ) !== false
+						)
+					) {
+						$col_kw = $ci;
+					}
+				}
+			} else {
+				$total++; // first row was data
+			}
+		}
+		while ( fgetcsv( $fh ) !== false ) {
+			$total++;
+		}
+		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	if ( $total < 1 ) {
+		wp_delete_file( $dest );
+		return 'The CSV appears to be empty.';
+	}
+
+	if ( $has_header && $col_title === -1 && $col_desc === -1 && $col_kw === -1 ) {
+		wp_delete_file( $dest );
+		return 'There is nothing to update in Meta — this file has no column header containing "title", "desc", or "keyword". Expected headers like "Meta Title", "Meta Description", or "Focus Keyword". Please upload the correct file.';
+	}
+
+	$batch = isset( $_POST['seobulkkit_meta_batch'] ) ? max( 1, (int) $_POST['seobulkkit_meta_batch'] ) : SEOBULKKIT_META_DEFAULT_BATCH;
+
+	// Create the per-URL report file with a UTF-8 BOM so Excel reads accents correctly.
+	$report = trailingslashit( $dest_dir ) . 'report-' . time() . '.csv';
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- CSV streaming; no WP_Filesystem equivalent.
+	if ( ( $rh = fopen( $report, 'w' ) ) !== false ) {
+		fwrite( $rh, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+		fputcsv( $rh, array( 'URL', 'Item Title', 'Matched Type', 'Object ID', 'Old Meta Title', 'New Meta Title', 'Old Meta Description', 'New Meta Description', 'Old Focus Keyword', 'New Focus Keyword', 'Plugins Updated', 'Edit Link', 'Status' ) );
+		fclose( $rh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	update_option( SEOBULKKIT_META_OPTION_KEY, array(
+		'file'       => $dest,
+		'report'     => $report,
+		'has_header' => $has_header,
+		'col_title'  => $col_title,
+		'col_desc'   => $col_desc,
+		'col_kw'     => $col_kw,
+		'total'      => $total,
+		'offset'     => 0,
+		'updated'    => 0,
+		'skipped'    => 0,
+		'batch'      => $batch,
+		'not_found'  => array(),
+		'started'    => time(),
+		'done'       => false,
+	), false );
+
+	return true;
+}
+
+/* ============================================================
+ * 5b. HELPER: detect placeholder/audit-sheet sentinel values
+ * ============================================================ */
+function seobulkkit_meta_is_placeholder( $val ) {
+	if ( $val === '' ) {
+		return false;
+	}
+	$lower = strtolower( trim( $val ) );
+	// "No Change Needed", "No Changes Needed", "No Change Needed!" etc.
+	if ( strpos( $lower, 'no change' ) === 0 || strpos( $lower, 'no changes' ) === 0 ) {
+		return true;
+	}
+	// "Description is Missing!", "Title is Missing!", "H1 Missing!" etc.
+	if ( strpos( $lower, 'is missing' ) !== false || strpos( $lower, 'missing!' ) !== false ) {
+		return true;
+	}
+	// "(unchanged)", "unchanged" — annotated in the sheet to mean leave as-is.
+	if ( $lower === 'unchanged' || $lower === '(unchanged)' ) {
+		return true;
+	}
+	return false;
+}
+
+/* ============================================================
+ * 6. AJAX: PROCESS ONE BATCH
+ * ============================================================ */
+add_action( 'wp_ajax_' . SEOBULKKIT_META_AJAX_ACTION, function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_send_json_error( 'permission' );
+	}
+	check_ajax_referer( 'seobulkkit_meta_batch', 'nonce' );
+
+	$job = get_option( SEOBULKKIT_META_OPTION_KEY );
+	if ( ! $job || empty( $job['file'] ) || ! file_exists( $job['file'] ) ) {
+		wp_send_json_error( 'no-job' );
+	}
+	if ( ! empty( $job['done'] ) ) {
+		wp_send_json_success( seobulkkit_meta_progress_payload( $job ) );
+	}
+
+	$batch_size  = max( 1, (int) $job['batch'] );
+	$start_index = (int) $job['offset'];
+	$skip_header = ! empty( $job['has_header'] );
+
+	$fh = fopen( $job['file'], 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- CSV streaming; no WP_Filesystem equivalent.
+	if ( ! $fh ) {
+		wp_send_json_error( 'open-fail' );
+	}
+
+	if ( $skip_header ) {
+		fgetcsv( $fh ); // discard header line
+	}
+
+	$row_index = 0;
+	// Skip already processed data rows.
+	while ( $row_index < $start_index && fgetcsv( $fh ) !== false ) {
+		$row_index++;
+	}
+
+	$processed_this_batch = 0;
+	$active_plugins       = seobulkkit_meta_active_plugins();
+	$wrote_to             = $active_plugins ? implode( ', ', $active_plugins ) : 'no active SEO plugin';
+
+	// Open the report file in append mode for this batch.
+	$rh = ! empty( $job['report'] ) ? fopen( $job['report'], 'a' ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- CSV streaming; no WP_Filesystem equivalent.
+
+	$batch_log = array(); // per-row log for this batch, sent back to the browser for the live console.
+
+	while ( $processed_this_batch < $batch_size && ( $row = fgetcsv( $fh ) ) !== false ) {
+		$row_index++;
+		$processed_this_batch++;
+
+		$col_title = isset( $job['col_title'] ) ? (int) $job['col_title'] : 1;
+		$col_desc  = isset( $job['col_desc'] )  ? (int) $job['col_desc']  : 2;
+		$col_kw    = isset( $job['col_kw'] )    ? (int) $job['col_kw']    : -1;
+
+		$url   = isset( $row[0] )               ? trim( $row[0] )               : '';
+		$title = isset( $row[ $col_title ] )    ? trim( $row[ $col_title ] )    : '';
+		$desc  = isset( $row[ $col_desc ] )     ? trim( $row[ $col_desc ] )     : '';
+		$kw    = ( $col_kw >= 0 && isset( $row[ $col_kw ] ) ) ? trim( $row[ $col_kw ] ) : '';
+
+		// Treat placeholder text from audit sheets as blank — never write it.
+		if ( seobulkkit_meta_is_placeholder( $title ) ) {
+			$title = '';
+		}
+		if ( seobulkkit_meta_is_placeholder( $desc ) ) {
+			$desc = '';
+		}
+		if ( seobulkkit_meta_is_placeholder( $kw ) ) {
+			$kw = '';
+		}
+
+		if ( $url === '' ) {
+			$job['skipped']++;
+			if ( $rh ) {
+				fputcsv( $rh, array( $url, '-', '-', '-', '-', '-', '-', '-', '-', '-', '-', '-', 'Skipped: empty URL cell' ) );
+			}
+			$batch_log[] = array( 'url' => '(blank)', 'status' => 'skipped', 'msg' => 'Empty URL cell' );
+			continue;
+		}
+		if ( $title === '' && $desc === '' && $kw === '' ) {
+			$job['skipped']++;
+			if ( $rh ) {
+				fputcsv( $rh, array( $url, '-', '-', '-', '-', '-', '-', '-', '-', '-', '-', '-', 'Skipped: title, description and keyword all blank' ) );
+			}
+			$batch_log[] = array( 'url' => $url, 'status' => 'skipped', 'msg' => 'Title, description and keyword all blank' );
+			continue;
+		}
+
+		$obj = seobulkkit_meta_resolve_url( $url );
+		if ( ! $obj ) {
+			$job['not_found'][] = $url;
+			if ( $rh ) {
+				fputcsv( $rh, array( $url, '-', '-', '-', '-', '-', '-', '-', '-', '-', '-', '-', 'Not matched: URL could not be resolved' ) );
+			}
+			$batch_log[] = array( 'url' => $url, 'status' => 'not_found', 'msg' => 'URL could not be resolved' );
+			continue;
+		}
+
+		// Snapshot the existing meta BEFORE writing.
+		$before = seobulkkit_meta_get_existing_meta( $obj['type'], $obj['id'], $obj['taxonomy'] );
+
+		if ( $obj['type'] === 'post' ) {
+			seobulkkit_meta_write_post_meta( $obj['id'], $title, $desc, $kw );
+			$type_label = get_post_type( $obj['id'] ) ? get_post_type( $obj['id'] ) : 'post';
+			$item_title = seobulkkit_csv_title( get_the_title( $obj['id'] ) );
+			$edit_link  = admin_url( 'post.php?post=' . $obj['id'] . '&action=edit' );
+		} else {
+			seobulkkit_meta_write_term_meta( $obj['id'], $obj['taxonomy'], $title, $desc, $kw );
+			$type_label = $obj['taxonomy'];
+			$term_obj   = get_term( $obj['id'] );
+			$item_title = ( $term_obj && ! is_wp_error( $term_obj ) ) ? $term_obj->name : ( '#' . $obj['id'] );
+			$edit_link  = admin_url( 'term.php?taxonomy=' . $obj['taxonomy'] . '&tag_ID=' . $obj['id'] );
+		}
+		$job['updated']++;
+
+		// New values: a blank cell means we left the existing value as-is.
+		$new_title = ( $title !== '' ) ? $title : $before['title'];
+		$new_desc  = ( $desc !== '' )  ? $desc  : $before['desc'];
+		$new_kw    = ( $kw !== '' )    ? $kw    : $before['kw'];
+
+		if ( $rh ) {
+			fputcsv( $rh, array(
+				$url,
+				( $item_title ? $item_title : ( '#' . $obj['id'] ) ),
+				$type_label,
+				$obj['id'],
+				( $before['title'] !== '' ? $before['title'] : '(empty)' ),
+				( $new_title !== '' ? $new_title : 'Unchanged' ),
+				( $before['desc'] !== '' ? $before['desc'] : '(empty)' ),
+				( $new_desc !== '' ? $new_desc : 'Unchanged' ),
+				( $before['kw'] !== '' ? $before['kw'] : '(empty)' ),
+				( $new_kw !== '' ? $new_kw : 'Unchanged' ),
+				$wrote_to,
+				$edit_link,
+				'Updated',
+			) );
+		}
+
+		$field_notes = array();
+		if ( $title !== '' ) {
+			$field_notes[] = 'Title → "' . seobulkkit_console_snip( $title ) . '"';
+		}
+		if ( $desc !== '' ) {
+			$field_notes[] = 'Description → "' . seobulkkit_console_snip( $desc ) . '"';
+		}
+		if ( $kw !== '' ) {
+			$field_notes[] = 'Keyword → "' . seobulkkit_console_snip( $kw, 40 ) . '"';
+		}
+		$batch_log[] = array(
+			'url'    => $url,
+			'title'  => $item_title ? $item_title : ( '#' . $obj['id'] ),
+			'status' => 'updated',
+			'msg'    => ( $field_notes ? implode( ' | ', $field_notes ) : 'No fields changed' ) . ' (wrote to: ' . $wrote_to . ')',
+			'edit'   => $edit_link,
+		);
+	}
+
+	if ( $rh ) {
+		fclose( $rh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+
+	$job['offset'] = $row_index;
+	if ( $row_index >= (int) $job['total'] ) {
+		$job['done'] = true;
+		seobulkkit_clear_page_caches();
+	}
+
+	update_option( SEOBULKKIT_META_OPTION_KEY, $job, false );
+
+	$payload         = seobulkkit_meta_progress_payload( $job );
+	$payload['rows'] = $batch_log;
+	wp_send_json_success( $payload );
+} );
+
+function seobulkkit_meta_progress_payload( $job ) {
+	$total   = max( 1, (int) $job['total'] );
+	$payload = array(
+		'total'      => (int) $job['total'],
+		'offset'     => (int) $job['offset'],
+		'updated'    => (int) $job['updated'],
+		'skipped'    => (int) $job['skipped'],
+		'not_found'  => array_values( $job['not_found'] ),
+		'percent'    => min( 100, round( ( (int) $job['offset'] / $total ) * 100 ) ),
+		'done'       => ! empty( $job['done'] ),
+	);
+	if ( ! empty( $job['done'] ) && (int) $job['updated'] > 0 ) {
+		// Rank Math: tell the frontend where to trigger the bulk rescore tool.
+		if ( class_exists( 'RankMath' ) ) {
+			$payload['rm_rescore_url'] = admin_url( 'admin.php?page=rank-math-status&view=tools' );
+		}
+		// Yoast: stale primary_focus_keyword_score is already NULLed in the indexable table.
+		// Scores recompute next time each post opens in the editor, OR the user can run
+		// Yoast's own bulk "Recalculate SEO scores" tool (SEO > Tools) to refresh every
+		// post's score server-side right now, without opening them one by one.
+		if ( defined( 'WPSEO_VERSION' ) || class_exists( 'WPSEO_Options' ) ) {
+			$payload['yoast_scores_cleared'] = true;
+			$payload['yoast_rescore_url']    = admin_url( 'admin.php?page=wpseo_tools' );
+		}
+	}
+	return $payload;
+}
+
+/* ============================================================
+ * 7. RESET / CLEAR JOB
+ * ============================================================ */
+function seobulkkit_meta_clear_job() {
+	$job = get_option( SEOBULKKIT_META_OPTION_KEY );
+	if ( $job && ! empty( $job['file'] ) && file_exists( $job['file'] ) ) {
+		wp_delete_file( $job['file'] );
+	}
+	if ( $job && ! empty( $job['report'] ) && file_exists( $job['report'] ) ) {
+		wp_delete_file( $job['report'] );
+	}
+	delete_option( SEOBULKKIT_META_OPTION_KEY );
+}
+
+/* ============================================================
+ * 7b. DOWNLOAD REPORT (admin only, forced download)
+ * ============================================================ */
+add_action( 'admin_post_seobulkkit_meta_download_report', function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Permission denied.' );
+	}
+	check_admin_referer( 'seobulkkit_meta_download' );
+
+	$job = get_option( SEOBULKKIT_META_OPTION_KEY );
+	if ( ! $job || empty( $job['report'] ) || ! file_exists( $job['report'] ) ) {
+		wp_die( 'No report is available yet. Load a CSV and run the import first.' );
+	}
+
+	while ( ob_get_level() ) {
+		ob_end_clean();
+	}
+	nocache_headers();
+	header( 'Content-Type: text/csv; charset=utf-8' );
+	$_domain = wp_parse_url( home_url(), PHP_URL_HOST );
+	header( 'Content-Disposition: attachment; filename="' . $_domain . '-SEO_Changes_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
+	$_csv_data = rtrim( file_get_contents( $job['report'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+	header( 'Content-Length: ' . strlen( $_csv_data ) );
+	echo $_csv_data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	exit;
+} );
+
+/* ============================================================
+ * 8. ADMIN PAGE
+ * ============================================================ */
+function seobulkkit_meta_render_admin_page() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+
+	$notice = '';
+
+	// Reset.
+	if ( isset( $_POST['seobulkkit_meta_reset'] ) && check_admin_referer( 'seobulkkit_meta_reset', 'seobulkkit_meta_reset_nonce' ) ) {
+		seobulkkit_meta_clear_job();
+		$notice = '<div class="notice notice-info"><p>Previous job cleared.</p></div>';
+	}
+
+	// Upload.
+	if ( isset( $_POST['seobulkkit_meta_do_upload'] ) ) {
+		$result = seobulkkit_meta_handle_upload();
+		if ( $result === true ) {
+			$notice = '<div class="notice notice-success"><p>CSV loaded. Click Start or Auto-Run below.</p></div>';
+		} else {
+			$notice = '<div class="notice notice-error"><p>' . esc_html( $result ) . '</p></div>';
+		}
+	}
+
+	$job             = get_option( SEOBULKKIT_META_OPTION_KEY );
+	$active          = seobulkkit_meta_active_plugins();
+	$ajax_url        = admin_url( 'admin-ajax.php' );
+	$batch_nonce     = wp_create_nonce( 'seobulkkit_meta_batch' );
+	$has_job         = $job && ! empty( $job['file'] ) && file_exists( $job['file'] );
+	$plugins_label   = $active ? implode( ', ', $active ) : 'None detected';
+	?>
+		<?php echo wp_kses_post( $notice ); ?>
+
+		<div style="background:#fff;border:1px solid #ccd0d4;padding:14px 18px;margin:14px 0;border-radius:4px;">
+			<strong>Detected SEO plugin(s):</strong> <?php echo esc_html( $plugins_label ); ?>
+			<?php if ( ! $active ) : ?>
+				<p style="color:#b32d2e;margin:8px 0 0;">No supported SEO plugin is active. Activate Yoast, Rank Math, AIOSEO, SEOPress, SmartCrawl, The SEO Framework, or SiteSEO before importing.</p>
+			<?php else : ?>
+				<p style="color:#666;margin:8px 0 0;">Metadata will be written to all detected plugins above. Blank Title or Description cells are skipped.</p>
+			<?php endif; ?>
+		</div>
+
+		<h2>Step 1: Upload CSV</h2>
+		<p style="color:#666;">Column order: <strong>URL, Meta Title, Meta Description</strong>. A header row is auto-detected. Works for pages, posts, category/tag pages, custom taxonomies, custom post types, and the static front page.</p>
+		<p style="color:#666;"><strong>Upload limit:</strong> max file size on this server is <strong><?php echo esc_html( size_format( wp_max_upload_size() ) ); ?></strong>. There is no row-count limit, the file is processed in batches, but it must be under that size. A metadata CSV with thousands of rows is only a few MB, so this is rarely a concern.</p>
+		<form method="post" enctype="multipart/form-data">
+			<?php wp_nonce_field( 'seobulkkit_meta_upload', 'seobulkkit_meta_upload_nonce' ); ?>
+			<input type="file" name="seobulkkit_meta_csv" accept=".csv,.xlsx" required>
+			<label style="margin-left:14px;">Batch size:
+				<input type="number" name="seobulkkit_meta_batch" value="<?php echo esc_attr( $has_job ? (int) $job['batch'] : SEOBULKKIT_META_DEFAULT_BATCH ); ?>" min="1" max="200" style="width:70px;">
+			</label>
+			<button type="submit" name="seobulkkit_meta_do_upload" value="1" class="button button-secondary">Load File</button>
+			<p style="color:#888;font-size:12px;margin-top:6px;">Lower the batch size on slow or shared hosting to avoid timeouts.</p>
+		</form>
+
+		<?php if ( $has_job ) : ?>
+			<hr>
+			<h2>Step 2: Run Import</h2>
+			<p>
+				Total rows: <strong><?php echo (int) $job['total']; ?></strong> |
+				Processed: <strong id="seobulkkit-meta-offset"><?php echo (int) $job['offset']; ?></strong> |
+				Updated: <strong id="seobulkkit-meta-updated"><?php echo (int) $job['updated']; ?></strong> |
+				Skipped: <strong id="seobulkkit-meta-skipped"><?php echo (int) $job['skipped']; ?></strong> |
+				Not matched: <strong id="seobulkkit-meta-nf"><?php echo count( $job['not_found'] ); ?></strong>
+			</p>
+
+			<div style="background:#e5e5e5;border-radius:4px;height:22px;width:100%;max-width:640px;overflow:hidden;margin:10px 0;">
+				<div id="seobulkkit-meta-bar" style="height:100%;width:<?php echo (int) ( $job['total'] ? round( ( $job['offset'] / max( 1, $job['total'] ) ) * 100 ) : 0 ); ?>%;background:#2271b1;transition:width .3s;"></div>
+			</div>
+
+			<p>
+				<button id="seobulkkit-meta-step" class="button button-secondary">Process One Batch</button>
+				<button id="seobulkkit-meta-auto" class="button button-primary">Auto-Run</button>
+				<button id="seobulkkit-meta-pause" class="button" style="display:none;">Pause</button>
+				<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_meta_download_report' ), 'seobulkkit_meta_download' ) ); ?>" class="button">Download full report (CSV)</a>
+			</p>
+			<p style="color:#888;font-size:12px;">The report shows each URL with the item title, matched type, the Old and New Meta Title, Old and New Meta Description, which plugins were updated, an Edit Link, and the status. Opens in Excel.</p>
+			<p id="seobulkkit-meta-status" style="font-weight:600;color:#2271b1;"></p>
+			<?php seobulkkit_print_console_block( 'meta' ); ?>
+
+			<div id="seobulkkit-meta-complete" style="display:none;background:#edfaef;border:1px solid #46b450;padding:14px 18px;border-radius:4px;margin-top:14px;">
+				<h3 style="margin-top:0;">Import complete</h3>
+				<p id="seobulkkit-meta-summary"></p>
+				<p><a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_meta_download_report' ), 'seobulkkit_meta_download' ) ); ?>" class="button button-primary">Download full report (CSV)</a></p>
+				<div id="seobulkkit-meta-nf-wrap" style="display:none;">
+					<p><strong>URLs that could not be matched:</strong></p>
+					<textarea id="seobulkkit-meta-nf-list" readonly style="width:100%;max-width:640px;height:160px;font-family:monospace;font-size:12px;"></textarea>
+					<p><button id="seobulkkit-meta-nf-download" class="button button-secondary">Download not-matched only (CSV)</button></p>
+				</div>
+				<div id="seobulkkit-meta-rm-rescore" style="display:none;margin-top:12px;padding:10px 14px;background:#fff8e1;border:1px solid #f0ad00;border-radius:4px;">
+					<strong>Rank Math SEO scores were cleared.</strong>
+					<a id="seobulkkit-meta-rm-rescore-btn" href="#" target="_blank" class="button button-secondary" style="margin-left:10px;">Recalculate Scores in Rank Math</a>
+				</div>
+				<div id="seobulkkit-meta-yoast-notice" style="display:none;margin-top:12px;padding:10px 14px;background:#fff8e1;border:1px solid #f0ad00;border-radius:4px;">
+					<strong>Yoast SEO scores were cleared.</strong> They'll recompute the next time each post is opened in the editor — or open Yoast's own Tools page below, find the &ldquo;SEO data&rdquo; section, and click <strong>&ldquo;Start SEO data optimization&rdquo;</strong> to recalculate every post's score at once, right now, without opening them individually.
+					<a id="seobulkkit-meta-yoast-rescore-btn" href="#" target="_blank" class="button button-secondary" style="margin-left:10px;display:block;margin-top:8px;width:fit-content;">Open Yoast SEO &rarr; Tools</a>
+				</div>
+			</div>
+
+			<hr>
+			<form method="post" onsubmit="return confirm('Clear the current job and delete the uploaded CSV?');">
+				<?php wp_nonce_field( 'seobulkkit_meta_reset', 'seobulkkit_meta_reset_nonce' ); ?>
+				<button type="submit" name="seobulkkit_meta_reset" value="1" class="button">Reset / Clear Job</button>
+			</form>
+		<?php endif; ?>
+
+	<?php if ( $has_job ) : ?>
+	<?php
+	$seobulkkit_meta_js_data = array(
+		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+		'nonce'   => $batch_nonce,
+		'action'  => SEOBULKKIT_META_AJAX_ACTION,
+	);
+	wp_register_script( 'seobulkkit-meta-batch', false, array(), '1.0.0', true );
+	wp_enqueue_script( 'seobulkkit-meta-batch' );
+	wp_localize_script( 'seobulkkit-meta-batch', 'seobulkkitMetaData', $seobulkkit_meta_js_data );
+	$seobulkkit_meta_inline_js = <<<'JS'
+	(function () {
+		var ajaxUrl = seobulkkitMetaData.ajaxUrl;
+		var nonce   = seobulkkitMetaData.nonce;
+		var action  = seobulkkitMetaData.action;
+		var auto    = false;
+		var DELAY   = 500; // ms between batches in Auto-Run
+
+		var stepBtn  = document.getElementById('seobulkkit-meta-step');
+		var autoBtn  = document.getElementById('seobulkkit-meta-auto');
+		var pauseBtn = document.getElementById('seobulkkit-meta-pause');
+		var status   = document.getElementById('seobulkkit-meta-status');
+		var con      = seobulkkitConsole('seobulkkit-meta-console', 'seobulkkit-meta-elapsed');
+
+		function setStatus(t){ status.textContent = t; }
+
+		function runBatch() {
+			setStatus('Processing...');
+			var body = new URLSearchParams();
+			body.append('action', action);
+			body.append('nonce', nonce);
+
+			fetch(ajaxUrl, { method:'POST', credentials:'same-origin', body: body })
+			.then(function(r){ return r.json(); })
+			.then(function(res){
+				if (!res || !res.success) {
+					setStatus('Error: ' + (res && res.data ? res.data : 'unknown') + '. Try Process One Batch again.');
+					auto = false; pauseBtn.style.display='none';
+					return;
+				}
+				var d = res.data;
+				document.getElementById('seobulkkit-meta-offset').textContent  = d.offset;
+				document.getElementById('seobulkkit-meta-updated').textContent = d.updated;
+				document.getElementById('seobulkkit-meta-skipped').textContent = d.skipped;
+				document.getElementById('seobulkkit-meta-nf').textContent      = d.not_found.length;
+				document.getElementById('seobulkkit-meta-bar').style.width     = d.percent + '%';
+				con.log(d.rows);
+
+				if (d.done) {
+					finish(d);
+					return;
+				}
+				setStatus(d.offset + ' / ' + d.total + ' processed.');
+				if (auto) { setTimeout(runBatch, DELAY); }
+			})
+			.catch(function(){
+				setStatus('Network error. Click Process One Batch to resume.');
+				auto = false; pauseBtn.style.display='none';
+			});
+		}
+
+		function finish(d) {
+			auto = false;
+			pauseBtn.style.display = 'none';
+			autoBtn.disabled = true;
+			stepBtn.disabled = true;
+			setStatus('Done.');
+			con.done('Done.');
+			document.getElementById('seobulkkit-meta-complete').style.display = 'block';
+			document.getElementById('seobulkkit-meta-summary').textContent =
+				'Updated ' + d.updated + ' object(s). Skipped ' + d.skipped +
+				'. Could not match ' + d.not_found.length + ' URL(s).';
+			if (d.not_found.length) {
+				document.getElementById('seobulkkit-meta-nf-wrap').style.display = 'block';
+				document.getElementById('seobulkkit-meta-nf-list').value = d.not_found.join('\n');
+				document.getElementById('seobulkkit-meta-nf-download').onclick = function(){
+					var csv = 'URL\n' + d.not_found.map(function(u){ return '"' + u.replace(/"/g,'""') + '"'; }).join('\n');
+					var blob = new Blob([csv], {type:'text/csv'});
+					var a = document.createElement('a');
+					a.href = URL.createObjectURL(blob);
+					a.download = 'seo-meta-not-matched.csv';
+					a.click();
+				};
+			}
+			if (d.rm_rescore_url) {
+				var rmWrap = document.getElementById('seobulkkit-meta-rm-rescore');
+				var rmBtn  = document.getElementById('seobulkkit-meta-rm-rescore-btn');
+				if (rmWrap) { rmWrap.style.display = 'block'; }
+				if (rmBtn)  { rmBtn.href = d.rm_rescore_url; }
+			}
+			if (d.yoast_scores_cleared) {
+				var yoastWrap = document.getElementById('seobulkkit-meta-yoast-notice');
+				var yoastBtn  = document.getElementById('seobulkkit-meta-yoast-rescore-btn');
+				if (yoastWrap) { yoastWrap.style.display = 'block'; }
+				if (yoastBtn && d.yoast_rescore_url) { yoastBtn.href = d.yoast_rescore_url; }
+			}
+		}
+
+		stepBtn.addEventListener('click', function(e){ e.preventDefault(); auto=false; pauseBtn.style.display='none'; runBatch(); });
+		autoBtn.addEventListener('click', function(e){ e.preventDefault(); auto=true; pauseBtn.style.display='inline-block'; runBatch(); });
+		pauseBtn.addEventListener('click', function(e){ e.preventDefault(); auto=false; pauseBtn.style.display='none'; setStatus('Paused. Click Auto-Run or Process One Batch to continue.'); });
+
+		// Start auto-running automatically as soon as the page loads.
+		auto = true;
+		pauseBtn.style.display = 'inline-block';
+		setStatus('Auto-running. Keep this tab open. Click Pause to stop.');
+		setTimeout(runBatch, 400);
+	})();
+JS;
+	wp_add_inline_script( 'seobulkkit-meta-batch', $seobulkkit_meta_inline_js );
+	endif;
+}
+
+/* ===================== TAB 2: ALT TEXT ===================== */
+define( 'SEOBULKKIT_ALT_OPTION_KEY', 'seobulkkit_alt_import_job' );
+define( 'SEOBULKKIT_ALT_AJAX_ACTION', 'seobulkkit_alt_process_batch' );
+define( 'SEOBULKKIT_ALT_DEFAULT_BATCH', 5 );
+
+/* ============================================================
+ * 1. ADMIN MENU
+ * ============================================================ */
+/* ============================================================
+ * 2. HELPER: Normalize any image URL variant to base filename
+ * ============================================================ */
+function seobulkkit_alt_normalize_image_filename( $image_url ) {
+	$url = strtok( $image_url, '?' );
+	$url = preg_replace( '/-scaled(\.[a-z]+)$/i', '$1', $url );
+	$url = preg_replace( '/-e\d+(-scaled)?(\.[a-z]+)$/i', '$2', $url );
+	$url = preg_replace( '/-\d+x\d+(\.[a-z]+)$/i', '$1', $url );
+	return basename( $url );
+}
+
+/* ============================================================
+ * 3. HELPER: Find attachment ID by URL (with WebP fallback)
+ * ============================================================ */
+function seobulkkit_alt_find_attachment_id_by_url( $image_url ) {
+	global $wpdb;
+
+	$filename = seobulkkit_alt_normalize_image_filename( $image_url );
+	$stem     = pathinfo( $filename, PATHINFO_FILENAME );
+	$ext      = pathinfo( $filename, PATHINFO_EXTENSION );
+
+	// Match on stem + extension with a wildcard in between, not an exact tail
+	// match: WordPress's own "big image" auto-scaling can make "-scaled" a
+	// permanent part of the PRIMARY attached file's path (not just a resized
+	// derivative), so the stored _wp_attached_file may or may not carry the
+	// "-scaled"/"-WxH"/"-eNNN" suffix that seobulkkit_alt_normalize_image_filename()
+	// strips off the search term. Wildcarding the middle matches either way.
+	$id = seobulkkit_alt_query_attached_file( $stem, $ext );
+
+	if ( ! $id && strtolower( $ext ) === 'webp' ) {
+		foreach ( array( 'jpg', 'jpeg', 'png' ) as $fb_ext ) {
+			$id = seobulkkit_alt_query_attached_file( $stem, $fb_ext );
+			if ( $id ) {
+				break;
+			}
+		}
+	}
+
+	return (int) $id;
+}
+
+function seobulkkit_alt_query_attached_file( $stem, $ext ) {
+	global $wpdb;
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+	return $wpdb->get_var(
+		$wpdb->prepare(
+			"SELECT post_id FROM {$wpdb->postmeta}
+			 WHERE meta_key = '_wp_attached_file'
+			 AND meta_value LIKE %s LIMIT 1",
+			'%' . $wpdb->esc_like( $stem ) . '%' . $wpdb->esc_like( '.' . $ext )
+		)
+	);
+}
+
+/* ============================================================
+ * 4. HELPER: Replace/add alt on matching <img> tags in a string
+ * $old_alts receives the previous alt value of each matched tag.
+ * ============================================================ */
+function seobulkkit_alt_replace_alt_in_img_tags( $content, $base_filename, $alt_text, &$tag_count = 0, &$old_alts = array() ) {
+	$stem     = preg_quote( pathinfo( $base_filename, PATHINFO_FILENAME ), '/' );
+	$ext      = preg_quote( '.' . pathinfo( $base_filename, PATHINFO_EXTENSION ), '/' );
+	$safe_alt = esc_attr( $alt_text );
+
+	return preg_replace_callback(
+		'/(<img\b[^>]*\bsrc=["\'][^"\']*' . $stem . '(?:-e\d+)?(?:-scaled|-\d+x\d+)?' . $ext . '[^"\']*["\'][^>]*>)/is',
+		function ( $m ) use ( $safe_alt, &$tag_count, &$old_alts ) {
+			$tag = $m[1];
+			if ( preg_match( '/\balt=["\']([^"\']*)["\']/', $tag, $am ) ) {
+				$old_alts[] = $am[1] !== '' ? $am[1] : '(empty)';
+				$tag = preg_replace( '/(\balt=)["\']([^"\']*)["\']/', '$1"' . $safe_alt . '"', $tag );
+			} else {
+				$old_alts[] = '(missing)';
+				$tag = preg_replace( '/\s*\/?>$/', ' alt="' . $safe_alt . '" />', $tag );
+			}
+			$tag_count++;
+			return $tag;
+		},
+		$content
+	);
+}
+
+/* ============================================================
+ * 4b. HELPER: Update alt text in Elementor _elementor_data JSON
+ * Elementor stores all page content as JSON in postmeta, not in
+ * post_content, so <img> tag scanning misses every Elementor page.
+ * Returns number of elements updated; populates $old_alts.
+ * ============================================================ */
+function seobulkkit_alt_update_elementor_data( $base_filename, $alt_text, &$old_alts = array() ) {
+	global $wpdb;
+
+	$stem = pathinfo( $base_filename, PATHINFO_FILENAME );
+	$ext  = '.' . pathinfo( $base_filename, PATHINFO_EXTENSION );
+	$like = '%' . $wpdb->esc_like( $stem ) . '%' . $wpdb->esc_like( $ext ) . '%';
+
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk operation; caching would return stale results.
+	$rows = $wpdb->get_results(
+		$wpdb->prepare(
+			"SELECT post_id, meta_value FROM {$wpdb->postmeta}
+			 WHERE meta_key = '_elementor_data'
+			 AND meta_value LIKE %s",
+			$like
+		)
+	);
+
+	if ( empty( $rows ) ) {
+		return 0;
+	}
+
+	$updated_posts = 0;
+
+	foreach ( $rows as $row ) {
+		$data = json_decode( $row->meta_value, true );
+		if ( ! is_array( $data ) ) {
+			continue;
+		}
+
+		$changed   = 0;
+		$post_olds = array();
+
+		seobulkkit_alt_walk_elementor( $data, $base_filename, $alt_text, $changed, $post_olds );
+
+		if ( $changed > 0 ) {
+			$json = wp_json_encode( $data );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk operation; deliberate direct write.
+			$wpdb->update(
+				$wpdb->postmeta,
+				array( 'meta_value' => $json ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- keyed by post_id + meta_key (indexed pair).
+				array( 'post_id' => $row->post_id, 'meta_key' => '_elementor_data' ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				array( '%s' ),
+				array( '%d', '%s' )
+			);
+			clean_post_cache( (int) $row->post_id );
+			$old_alts = array_merge( $old_alts, $post_olds );
+
+			seobulkkit_alt_log_change(
+				'Elementor data',
+				(int) $row->post_id,
+				$changed,
+				implode( ', ', $post_olds ),
+				$alt_text
+			);
+
+			$updated_posts++;
+		}
+	}
+
+	return $updated_posts;
+}
+
+/**
+ * Recursively walks an Elementor element tree (decoded JSON array).
+ * Updates any image `url` field matching $base_filename and sets the
+ * sibling `alt` to $alt_text.
+ */
+function seobulkkit_alt_walk_elementor( &$node, $base_filename, $alt_text, &$changed, &$old_alts ) {
+	if ( ! is_array( $node ) ) {
+		return;
+	}
+
+	foreach ( $node as $key => &$value ) {
+		if ( ! is_array( $value ) ) {
+			continue;
+		}
+		// Elementor image object: { url, id, alt, source } — covers image widget,
+		// image-carousel items, image-box, and Pro motion effects background images.
+		if ( isset( $value['url'] ) && is_string( $value['url'] ) ) {
+			$norm = seobulkkit_alt_normalize_image_filename( $value['url'] );
+			if ( seobulkkit_alt_filenames_match( $norm, $base_filename ) ) {
+				$old_alts[]   = isset( $value['alt'] ) && $value['alt'] !== '' ? $value['alt'] : '(empty)';
+				$value['alt'] = $alt_text;
+				$changed++;
+			}
+		}
+		seobulkkit_alt_walk_elementor( $value, $base_filename, $alt_text, $changed, $old_alts );
+	}
+	unset( $value );
+}
+
+/* ============================================================
+ * 4c. SHARED HELPER: loose filename match
+ * Returns true when $a and $b refer to the same source image,
+ * ignoring WordPress size suffixes (-800x600, -scaled, -e123).
+ * ============================================================ */
+function seobulkkit_alt_filenames_match( $a, $b ) {
+	$a_stem = pathinfo( $a, PATHINFO_FILENAME );
+	$b_stem = pathinfo( $b, PATHINFO_FILENAME );
+	$a_ext  = strtolower( pathinfo( $a, PATHINFO_EXTENSION ) );
+	$b_ext  = strtolower( pathinfo( $b, PATHINFO_EXTENSION ) );
+
+	if ( $a_ext !== $b_ext ) {
+		return false;
+	}
+	if ( $a_stem === $b_stem ) {
+		return true;
+	}
+	$pattern = '/^' . preg_quote( $b_stem, '/' ) . '(-\d+x\d+|-scaled|-e\d+)+$/';
+	return (bool) preg_match( $pattern, $a_stem );
+}
+
+/* ============================================================
+ * 4d. HELPER: shortcode alt attributes in post_content
+ * Covers Divi (et_pb_image alt=""), WPBakery (vc_single_image img_alt=""),
+ * SiteOrigin, and any builder that embeds src+alt in shortcode tags.
+ * Called from seobulkkit_alt_update_content_alt_text on the same rows.
+ * ============================================================ */
+function seobulkkit_alt_update_shortcode_alts( $content, $base_filename, $alt_text, &$sc_count, &$old_alts ) {
+	$stem     = preg_quote( pathinfo( $base_filename, PATHINFO_FILENAME ), '/' );
+	$ext      = preg_quote( '.' . pathinfo( $base_filename, PATHINFO_EXTENSION ), '/' );
+	$safe_alt = esc_attr( $alt_text );
+
+	return preg_replace_callback(
+		'/(\[[\w-]+\b[^\]]*\b(?:src|url|image_url|photo)\s*=\s*["\'][^"\']*'
+			. $stem . '(?:-e\d+)?(?:-scaled|-\d+x\d+)?' . $ext . '[^"\']*["\'][^\]]*\])/is',
+		function ( $m ) use ( $safe_alt, &$sc_count, &$old_alts ) {
+			$tag     = $m[1];
+			$changed = false;
+
+			if ( preg_match( '/(\balt\s*=\s*)(["\'])([^"\']*)\2/', $tag, $am ) ) {
+				$old_alts[] = $am[3] !== '' ? $am[3] : '(empty)';
+				$tag        = preg_replace( '/(\balt\s*=\s*["\'])[^"\']*(["\'])/', '$1' . $safe_alt . '$2', $tag, 1 );
+				$changed    = true;
+			}
+			if ( preg_match( '/(\bimg_alt\s*=\s*)(["\'])([^"\']*)\2/', $tag, $am ) ) {
+				if ( ! $changed ) {
+					$old_alts[] = $am[3] !== '' ? $am[3] : '(empty)';
+				}
+				$tag     = preg_replace( '/(\bimg_alt\s*=\s*["\'])[^"\']*(["\'])/', '$1' . $safe_alt . '$2', $tag, 1 );
+				$changed = true;
+			}
+
+			if ( $changed ) {
+				$sc_count++;
+			}
+			return $tag;
+		},
+		$content
+	);
+}
+
+/* ============================================================
+ * 4e. HELPER: Beaver Builder — _fl_builder_data / _fl_builder_draft
+ * BB serialises an array of node objects into postmeta. Both the
+ * published copy and the draft copy are updated so saves don't revert.
+ * ============================================================ */
+function seobulkkit_alt_update_beaver_builder( $base_filename, $alt_text ) {
+	global $wpdb;
+
+	$like    = '%' . $wpdb->esc_like( pathinfo( $base_filename, PATHINFO_FILENAME ) )
+	           . '%' . $wpdb->esc_like( '.' . pathinfo( $base_filename, PATHINFO_EXTENSION ) ) . '%';
+	$updated = 0;
+
+	foreach ( array( '_fl_builder_data', '_fl_builder_draft' ) as $meta_key ) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT post_id, meta_value FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value LIKE %s",
+				$meta_key,
+				$like
+			)
+		);
+
+		foreach ( $rows as $row ) {
+			$data = maybe_unserialize( $row->meta_value );
+			if ( ! is_array( $data ) ) {
+				continue;
+			}
+
+			$changed   = 0;
+			$post_olds = array();
+			seobulkkit_alt_walk_bb( $data, $base_filename, $alt_text, $changed, $post_olds );
+
+			if ( $changed > 0 ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$wpdb->update(
+					$wpdb->postmeta,
+					array( 'meta_value' => serialize( $data ) ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- keyed by post_id + meta_key (indexed pair).
+					array( 'post_id' => $row->post_id, 'meta_key' => $meta_key ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+					array( '%s' ),
+					array( '%d', '%s' )
+				);
+
+				if ( $meta_key === '_fl_builder_data' ) {
+					clean_post_cache( (int) $row->post_id );
+					seobulkkit_alt_log_change(
+						'Beaver Builder',
+						(int) $row->post_id,
+						$changed,
+						implode( ', ', $post_olds ),
+						$alt_text
+					);
+					$updated++;
+				}
+			}
+		}
+	}
+
+	return $updated;
+}
+
+function seobulkkit_alt_walk_bb( &$data, $base_filename, $alt_text, &$changed, &$old_alts ) {
+	if ( is_array( $data ) ) {
+		foreach ( $data as &$item ) {
+			seobulkkit_alt_walk_bb( $item, $base_filename, $alt_text, $changed, $old_alts );
+		}
+		unset( $item );
+	} elseif ( is_object( $data ) ) {
+		if ( isset( $data->settings ) && is_object( $data->settings ) ) {
+			foreach ( array( 'src', 'photo_src', 'image_src', 'url' ) as $src_key ) {
+				if ( isset( $data->settings->$src_key ) && is_string( $data->settings->$src_key ) ) {
+					$norm = seobulkkit_alt_normalize_image_filename( $data->settings->$src_key );
+					if ( seobulkkit_alt_filenames_match( $norm, $base_filename ) ) {
+						foreach ( array( 'alt', 'image_alt', 'photo_alt', 'caption_text' ) as $alt_key ) {
+							if ( property_exists( $data->settings, $alt_key ) ) {
+								$old_alts[]               = (string) $data->settings->$alt_key !== '' ? $data->settings->$alt_key : '(empty)';
+								$data->settings->$alt_key = $alt_text;
+								$changed++;
+								break;
+							}
+						}
+					}
+				}
+			}
+			seobulkkit_alt_walk_bb( $data->settings, $base_filename, $alt_text, $changed, $old_alts );
+		}
+	}
+}
+
+/* ============================================================
+ * 4f. HELPER: Oxygen Builder — ct_builder_shortcodes JSON
+ * Oxygen stores a JSON tree where image components have
+ * options.src.url and options.alt.text.
+ * ============================================================ */
+function seobulkkit_alt_update_oxygen( $base_filename, $alt_text ) {
+	global $wpdb;
+
+	$like = '%' . $wpdb->esc_like( pathinfo( $base_filename, PATHINFO_FILENAME ) )
+	        . '%' . $wpdb->esc_like( '.' . pathinfo( $base_filename, PATHINFO_EXTENSION ) ) . '%';
+
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$rows = $wpdb->get_results(
+		$wpdb->prepare(
+			"SELECT post_id, meta_value FROM {$wpdb->postmeta}
+			 WHERE meta_key = 'ct_builder_shortcodes' AND meta_value LIKE %s",
+			$like
+		)
+	);
+
+	$updated = 0;
+	foreach ( $rows as $row ) {
+		$data = json_decode( $row->meta_value, true );
+		if ( ! is_array( $data ) ) {
+			continue;
+		}
+
+		$changed   = 0;
+		$post_olds = array();
+		seobulkkit_alt_walk_oxygen( $data, $base_filename, $alt_text, $changed, $post_olds );
+
+		if ( $changed > 0 ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->update(
+				$wpdb->postmeta,
+				array( 'meta_value' => wp_json_encode( $data ) ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- keyed by post_id + meta_key (indexed pair).
+				array( 'post_id' => $row->post_id, 'meta_key' => 'ct_builder_shortcodes' ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				array( '%s' ),
+				array( '%d', '%s' )
+			);
+			clean_post_cache( (int) $row->post_id );
+			seobulkkit_alt_log_change(
+				'Oxygen Builder',
+				(int) $row->post_id,
+				$changed,
+				implode( ', ', $post_olds ),
+				$alt_text
+			);
+			$updated++;
+		}
+	}
+
+	return $updated;
+}
+
+function seobulkkit_alt_walk_oxygen( &$nodes, $base_filename, $alt_text, &$changed, &$old_alts ) {
+	if ( ! is_array( $nodes ) ) {
+		return;
+	}
+	foreach ( $nodes as &$node ) {
+		if ( ! is_array( $node ) ) {
+			continue;
+		}
+		if ( isset( $node['options']['src']['url'] ) && is_string( $node['options']['src']['url'] ) ) {
+			$norm = seobulkkit_alt_normalize_image_filename( $node['options']['src']['url'] );
+			if ( seobulkkit_alt_filenames_match( $norm, $base_filename ) ) {
+				$old = isset( $node['options']['alt']['text'] ) ? (string) $node['options']['alt']['text'] : '';
+				if ( ! isset( $node['options']['alt'] ) ) {
+					$node['options']['alt'] = array();
+				}
+				$node['options']['alt']['text'] = $alt_text;
+				$old_alts[]                     = $old !== '' ? $old : '(empty)';
+				$changed++;
+			}
+		}
+		if ( isset( $node['children'] ) && is_array( $node['children'] ) ) {
+			seobulkkit_alt_walk_oxygen( $node['children'], $base_filename, $alt_text, $changed, $old_alts );
+		}
+	}
+	unset( $node );
+}
+
+/* ============================================================
+ * 4g. HELPER: Bricks Builder — _bricks_page_content_2 / _bricks_template_content JSON
+ * Bricks stores a flat JSON array of elements; image elements have
+ * settings.image.url and settings.altText (or settings.image.alt).
+ * ============================================================ */
+function seobulkkit_alt_update_bricks( $base_filename, $alt_text ) {
+	global $wpdb;
+
+	$like    = '%' . $wpdb->esc_like( pathinfo( $base_filename, PATHINFO_FILENAME ) )
+	           . '%' . $wpdb->esc_like( '.' . pathinfo( $base_filename, PATHINFO_EXTENSION ) ) . '%';
+	$updated = 0;
+
+	foreach ( array( '_bricks_page_content_2', '_bricks_template_content' ) as $meta_key ) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT post_id, meta_value FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value LIKE %s",
+				$meta_key,
+				$like
+			)
+		);
+
+		foreach ( $rows as $row ) {
+			$data = json_decode( $row->meta_value, true );
+			if ( ! is_array( $data ) ) {
+				continue;
+			}
+
+			$changed   = 0;
+			$post_olds = array();
+			seobulkkit_alt_walk_bricks( $data, $base_filename, $alt_text, $changed, $post_olds );
+
+			if ( $changed > 0 ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$wpdb->update(
+					$wpdb->postmeta,
+					array( 'meta_value' => wp_json_encode( $data ) ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- keyed by post_id + meta_key (indexed pair).
+					array( 'post_id' => $row->post_id, 'meta_key' => $meta_key ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+					array( '%s' ),
+					array( '%d', '%s' )
+				);
+				clean_post_cache( (int) $row->post_id );
+				seobulkkit_alt_log_change(
+					'Bricks Builder',
+					(int) $row->post_id,
+					$changed,
+					implode( ', ', $post_olds ),
+					$alt_text
+				);
+				if ( $meta_key === '_bricks_page_content_2' ) {
+					$updated++;
+				}
+			}
+		}
+	}
+
+	return $updated;
+}
+
+function seobulkkit_alt_walk_bricks( &$nodes, $base_filename, $alt_text, &$changed, &$old_alts ) {
+	if ( ! is_array( $nodes ) ) {
+		return;
+	}
+	foreach ( $nodes as &$node ) {
+		if ( ! is_array( $node ) ) {
+			continue;
+		}
+		if ( isset( $node['settings']['image']['url'] ) && is_string( $node['settings']['image']['url'] ) ) {
+			$norm = seobulkkit_alt_normalize_image_filename( $node['settings']['image']['url'] );
+			if ( seobulkkit_alt_filenames_match( $norm, $base_filename ) ) {
+				if ( array_key_exists( 'altText', $node['settings'] ) ) {
+					$old_alts[]                = (string) $node['settings']['altText'] !== '' ? $node['settings']['altText'] : '(empty)';
+					$node['settings']['altText'] = $alt_text;
+					$changed++;
+				} elseif ( isset( $node['settings']['image']['alt'] ) ) {
+					$old_alts[]                       = (string) $node['settings']['image']['alt'] !== '' ? $node['settings']['image']['alt'] : '(empty)';
+					$node['settings']['image']['alt'] = $alt_text;
+					$changed++;
+				}
+			}
+		}
+		if ( isset( $node['children'] ) && is_array( $node['children'] ) ) {
+			seobulkkit_alt_walk_bricks( $node['children'], $base_filename, $alt_text, $changed, $old_alts );
+		}
+	}
+	unset( $node );
+}
+
+/* ============================================================
+ * 4h. HELPER: WordPress widgets
+ * Covers Media Image widget (url+alt), Text widget, Custom HTML
+ * widget, and Block widget — all stored as serialised arrays in
+ * wp_options. Widget post_id is 0 (no post); log uses title_override.
+ * ============================================================ */
+function seobulkkit_alt_update_widgets( $base_filename, $alt_text ) {
+	$updated = 0;
+
+	// Media Image widget.
+	$opt     = get_option( 'widget_media_image', array() );
+	$changed = false;
+	if ( is_array( $opt ) ) {
+		foreach ( $opt as $idx => &$instance ) {
+			if ( ! is_array( $instance ) || empty( $instance['url'] ) ) {
+				continue;
+			}
+			$norm = seobulkkit_alt_normalize_image_filename( $instance['url'] );
+			if ( seobulkkit_alt_filenames_match( $norm, $base_filename ) ) {
+				$old = isset( $instance['alt'] ) ? (string) $instance['alt'] : '';
+				if ( $old !== $alt_text ) {
+					$instance['alt'] = $alt_text;
+					$changed         = true;
+					$updated++;
+					seobulkkit_alt_log_change(
+						'Widget — Media Image',
+						0,
+						1,
+						$old !== '' ? $old : '(empty)',
+						$alt_text,
+						'Widget #' . $idx,
+						admin_url( 'widgets.php' ),
+						''
+					);
+				}
+			}
+		}
+		unset( $instance );
+		if ( $changed ) {
+			// widget_media_image, widget_text, widget_custom_html, widget_block are
+			// WordPress core options that store widget instance data. Updating them
+			// here is intentional — this is how image/link URLs inside widgets are
+			// replaced. These are not custom plugin options requiring a prefix.
+			update_option( 'widget_media_image', $opt );
+		}
+	}
+
+	// Text / Custom HTML / Block widgets — scan for <img> tags.
+	foreach ( array( 'widget_text', 'widget_custom_html', 'widget_block' ) as $option_key ) {
+		$opt     = get_option( $option_key, array() );
+		$changed = false;
+		if ( ! is_array( $opt ) ) {
+			continue;
+		}
+		foreach ( $opt as $idx => &$instance ) {
+			if ( ! is_array( $instance ) ) {
+				continue;
+			}
+			$field = '';
+			if ( isset( $instance['content'] ) ) {
+				$field = 'content';
+			} elseif ( isset( $instance['text'] ) ) {
+				$field = 'text';
+			}
+			if ( $field === '' ) {
+				continue;
+			}
+			$tc       = 0;
+			$oa       = array();
+			$new_html = seobulkkit_alt_replace_alt_in_img_tags( $instance[ $field ], $base_filename, $alt_text, $tc, $oa );
+			if ( $new_html !== $instance[ $field ] ) {
+				$instance[ $field ] = $new_html;
+				$changed            = true;
+				$updated++;
+				seobulkkit_alt_log_change(
+					'Widget — ' . $option_key,
+					0,
+					$tc,
+					implode( ', ', $oa ),
+					$alt_text,
+					'Widget #' . $idx,
+					admin_url( 'widgets.php' ),
+					''
+				);
+			}
+		}
+		unset( $instance );
+		if ( $changed ) {
+			update_option( $option_key, $opt );
+		}
+	}
+
+	return $updated;
+}
+
+/* ============================================================
+ * 5. HELPER: change logger
+ * ============================================================ */
+function seobulkkit_alt_log_change( $location, $post_id, $count, $old_val, $new_val, $title_override = '', $edit_override = '', $view_override = '' ) {
+	if ( ! isset( $GLOBALS['seobulkkit_alt_change_log'] ) || ! is_array( $GLOBALS['seobulkkit_alt_change_log'] ) ) {
+		$GLOBALS['seobulkkit_alt_change_log'] = array();
+	}
+	$t = seobulkkit_csv_title( ( $title_override !== '' ) ? $title_override : ( get_the_title( $post_id ) ? get_the_title( $post_id ) : ( '#' . $post_id ) ) );
+	$e = ( $edit_override !== '' ) ? $edit_override : admin_url( 'post.php?post=' . $post_id . '&action=edit' );
+	$v = ( $view_override !== '' ) ? $view_override : ( get_permalink( $post_id ) ? get_permalink( $post_id ) : '' );
+	$GLOBALS['seobulkkit_alt_change_log'][] = array(
+		'location' => $location,
+		'title'    => $t,
+		'type'     => get_post_type( $post_id ) ? get_post_type( $post_id ) : '',
+		'edit'     => $e,
+		'view'     => $v,
+		'old'      => $old_val,
+		'new'      => $new_val,
+		'count'    => (int) $count,
+	);
+}
+
+/* ============================================================
+ * 5b. HELPER: Update <img> alt anywhere in post_content
+ * Returns number of posts changed; logs each post changed.
+ * ============================================================ */
+function seobulkkit_alt_update_content_alt_text( $base_filename, $alt_text ) {
+	global $wpdb;
+
+	$stem = pathinfo( $base_filename, PATHINFO_FILENAME );
+	$ext  = '.' . pathinfo( $base_filename, PATHINFO_EXTENSION );
+	$like = '%' . $wpdb->esc_like( $stem ) . '%' . $wpdb->esc_like( $ext ) . '%';
+
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+	$posts = $wpdb->get_results(
+		$wpdb->prepare(
+			"SELECT ID, post_content FROM {$wpdb->posts}
+			 WHERE post_status NOT IN ('trash','auto-draft')
+			 AND post_content LIKE %s",
+			$like
+		)
+	);
+
+	$updated = 0;
+	foreach ( $posts as $post ) {
+		$tag_count = 0;
+		$old_alts  = array();
+
+		// Pass 1: <img> tags (Classic editor, Gutenberg inline images, raw HTML).
+		$new = seobulkkit_alt_replace_alt_in_img_tags( $post->post_content, $base_filename, $alt_text, $tag_count, $old_alts );
+
+		// Pass 2: shortcode alt attributes (Divi et_pb_image alt="", WPBakery img_alt="", etc.).
+		$sc_count = 0;
+		$new      = seobulkkit_alt_update_shortcode_alts( $new, $base_filename, $alt_text, $sc_count, $old_alts );
+
+		if ( $new !== $post->post_content ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+			$wpdb->update(
+				$wpdb->posts,
+				array( 'post_content' => $new ),
+				array( 'ID' => $post->ID ),
+				array( '%s' ),
+				array( '%d' )
+			);
+			clean_post_cache( $post->ID );
+			$updated++;
+			$total_tags = $tag_count + $sc_count;
+			$old_val    = ! empty( $old_alts ) ? implode( ' / ', array_unique( $old_alts ) ) : '(empty)';
+			$location   = $sc_count > 0 ? 'Page content (shortcodes)' : 'Page content';
+			seobulkkit_alt_log_change( $location, (int) $post->ID, max( 1, $total_tags ), $old_val, $alt_text );
+		}
+	}
+	return $updated;
+}
+
+/* ============================================================
+ * 6. HANDLE CSV UPLOAD (creates the job)
+ * ============================================================ */
+function seobulkkit_alt_handle_upload() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return 'You do not have permission to do this.';
+	}
+	if ( ! isset( $_POST['seobulkkit_alt_upload_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['seobulkkit_alt_upload_nonce'] ) ), 'seobulkkit_alt_upload' ) ) {
+		return 'Security check failed. Please reload and try again.';
+	}
+	if ( empty( $_FILES['seobulkkit_alt_csv']['tmp_name'] ) ) {
+		return 'No file was uploaded.';
+	}
+
+	$name = isset( $_FILES['seobulkkit_alt_csv']['name'] ) ? sanitize_file_name( wp_unslash( $_FILES['seobulkkit_alt_csv']['name'] ) ) : 'alt-text.csv';
+
+	if ( ! preg_match( '/\.(csv|xlsx)$/i', $name ) ) {
+		return 'Please upload a .csv or .xlsx file.';
+	}
+
+	$upload = seobulkkit_handle_csv_upload( 'seobulkkit_alt_csv' );
+	if ( is_wp_error( $upload ) ) {
+		return $upload->get_error_message();
+	}
+	$dest     = $upload['file'];
+	$dest_dir = dirname( $dest );
+
+	// Normalize line endings (handles Windows \r\n and classic Mac \r) and strip BOM,
+	// so fgetcsv reads every row regardless of how the CSV was exported.
+	$raw = file_get_contents( $dest );
+	if ( $raw !== false ) {
+		$raw = preg_replace( '/^\xEF\xBB\xBF/', '', $raw );
+		$raw = str_replace( array( "\r\n", "\r" ), "\n", $raw );
+		file_put_contents( $dest, $raw );
+	}
+
+	// Count data rows and detect a header.
+	$total      = 0;
+	$has_header = false;
+	$header_row = array();
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- CSV streaming; no WP_Filesystem equivalent.
+	if ( ( $fh = fopen( $dest, 'r' ) ) !== false ) {
+		$first = fgetcsv( $fh );
+		if ( $first !== false ) {
+			if ( isset( $first[0] ) ) {
+				$first[0] = preg_replace( '/^\xEF\xBB\xBF/', '', $first[0] );
+			}
+			$cell0 = isset( $first[0] ) ? strtolower( trim( $first[0] ) ) : '';
+			if ( strpos( $cell0, 'http' ) !== 0 && strpos( $cell0, '/' ) !== 0 ) {
+				$has_header = true;
+				$header_row = $first;
+			} else {
+				$total++;
+			}
+		}
+		while ( fgetcsv( $fh ) !== false ) {
+			$total++;
+		}
+		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	if ( $total < 1 ) {
+		wp_delete_file( $dest );
+		return 'The CSV appears to be empty.';
+	}
+
+	if ( $has_header && $header_row ) {
+		$found = false;
+		foreach ( $header_row as $cell ) {
+			if ( strpos( strtolower( trim( $cell ) ), 'alt' ) !== false ) {
+				$found = true;
+				break;
+			}
+		}
+		if ( ! $found ) {
+			wp_delete_file( $dest );
+			return 'There is nothing to update in Alt Text — this file has no "Alt Text" column. Please add the correct file or check the sample file.';
+		}
+	}
+
+	$batch = isset( $_POST['seobulkkit_alt_batch'] ) ? max( 1, (int) $_POST['seobulkkit_alt_batch'] ) : SEOBULKKIT_ALT_DEFAULT_BATCH;
+
+	// Create the report file with a UTF-8 BOM so Excel reads it cleanly.
+	$report = trailingslashit( $dest_dir ) . 'report-' . time() . '.csv';
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- CSV streaming; no WP_Filesystem equivalent.
+	if ( ( $rh = fopen( $report, 'w' ) ) !== false ) {
+		fwrite( $rh, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+		fputcsv( $rh, array( 'Image URL', 'New Alt Text', 'Where Updated', 'Item Title', 'Item Type', 'Old Value', 'Edit Link', 'View Link', 'Status' ) );
+		fclose( $rh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	update_option( SEOBULKKIT_ALT_OPTION_KEY, array(
+		'file'            => $dest,
+		'report'          => $report,
+		'has_header'      => $has_header,
+		'total'           => $total,
+		'offset'          => 0,
+		'media_updated'   => 0,
+		'content_updated' => 0,
+		'skipped'         => 0,
+		'not_found'       => array(),
+		'batch'           => $batch,
+		'started'         => time(),
+		'done'            => false,
+	), false );
+
+	return true;
+}
+
+/* ============================================================
+ * 7. AJAX: PROCESS ONE BATCH
+ * ============================================================ */
+add_action( 'wp_ajax_' . SEOBULKKIT_ALT_AJAX_ACTION, function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_send_json_error( 'permission' );
+	}
+	check_ajax_referer( 'seobulkkit_alt_batch', 'nonce' );
+
+	$job = get_option( SEOBULKKIT_ALT_OPTION_KEY );
+	if ( ! $job || empty( $job['file'] ) || ! file_exists( $job['file'] ) ) {
+		wp_send_json_error( 'no-job' );
+	}
+	if ( ! empty( $job['done'] ) ) {
+		wp_send_json_success( seobulkkit_alt_progress_payload( $job ) );
+	}
+
+	$batch_size  = max( 1, (int) $job['batch'] );
+	$start_index = (int) $job['offset'];
+	$skip_header = ! empty( $job['has_header'] );
+
+	$fh = fopen( $job['file'], 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- CSV streaming; no WP_Filesystem equivalent.
+	if ( ! $fh ) {
+		wp_send_json_error( 'open-fail' );
+	}
+
+	if ( $skip_header ) {
+		fgetcsv( $fh );
+	}
+
+	$row_index = 0;
+	while ( $row_index < $start_index && fgetcsv( $fh ) !== false ) {
+		$row_index++;
+	}
+
+	$rh = ! empty( $job['report'] ) ? fopen( $job['report'], 'a' ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- CSV streaming; no WP_Filesystem equivalent.
+
+	$batch_log = array(); // per-row log for this batch, sent back to the browser for the live console.
+
+	$processed_this_batch = 0;
+	while ( $processed_this_batch < $batch_size && ( $row = fgetcsv( $fh ) ) !== false ) {
+		$row_index++;
+		$processed_this_batch++;
+
+		$url = isset( $row[0] ) ? trim( $row[0] ) : '';
+		$alt = isset( $row[1] ) ? trim( $row[1] ) : '';
+
+		if ( $url === '' || $alt === '' ) {
+			$job['skipped']++;
+			if ( $rh ) {
+				fputcsv( $rh, array( $url, $alt, 'Skipped', '-', '-', '-', '-', '-', 'Missing URL or alt text' ) );
+			}
+			$batch_log[] = array( 'url' => ( $url ? $url : '(blank)' ), 'status' => 'skipped', 'msg' => 'Missing URL or alt text' );
+			continue;
+		}
+
+		$clean_alt = wp_strip_all_tags( $alt );
+		$GLOBALS['seobulkkit_alt_change_log'] = array(); // reset detailed log for this row
+
+		// Media Library — only count as updated when the value actually changes.
+		$attachment_id = seobulkkit_alt_find_attachment_id_by_url( $url );
+		if ( $attachment_id ) {
+			$old_alt = (string) get_post_meta( $attachment_id, '_wp_attachment_image_alt', true );
+			if ( $old_alt !== $clean_alt ) {
+				update_post_meta( $attachment_id, '_wp_attachment_image_alt', $clean_alt );
+				$job['media_updated']++;
+				seobulkkit_alt_log_change(
+					'Media Library',
+					$attachment_id,
+					1,
+					( $old_alt !== '' ? $old_alt : '(empty)' ),
+					$clean_alt,
+					'',
+					admin_url( 'post.php?post=' . $attachment_id . '&action=edit' ),
+					wp_get_attachment_url( $attachment_id )
+				);
+			}
+		}
+
+		// Normalised filename used by all content scanners.
+		$base = seobulkkit_alt_normalize_image_filename( $url );
+
+		// post_content: <img> tags + shortcode alt attributes
+		// (Classic, Gutenberg, Divi et_pb_image, WPBakery vc_single_image, etc.)
+		$job['content_updated'] += seobulkkit_alt_update_content_alt_text( $base, $clean_alt );
+
+		// Elementor _elementor_data JSON.
+		$elementor_old_alts = array();
+		$job['content_updated'] += seobulkkit_alt_update_elementor_data( $base, $clean_alt, $elementor_old_alts );
+
+		// Beaver Builder _fl_builder_data / _fl_builder_draft.
+		$job['content_updated'] += seobulkkit_alt_update_beaver_builder( $base, $clean_alt );
+
+		// Oxygen Builder ct_builder_shortcodes JSON.
+		$job['content_updated'] += seobulkkit_alt_update_oxygen( $base, $clean_alt );
+
+		// Bricks Builder _bricks_page_content_2 / _bricks_template_content JSON.
+		$job['content_updated'] += seobulkkit_alt_update_bricks( $base, $clean_alt );
+
+		// WordPress widgets (Media Image widget, Text widget, Custom HTML widget).
+		$job['content_updated'] += seobulkkit_alt_update_widgets( $base, $clean_alt );
+
+		$changes = isset( $GLOBALS['seobulkkit_alt_change_log'] ) ? $GLOBALS['seobulkkit_alt_change_log'] : array();
+
+		if ( empty( $changes ) ) {
+			// Distinguish "the image genuinely isn't findable anywhere" from
+			// "the attachment was found but its alt text already matches" —
+			// the latter is a real, existing image with nothing left to do,
+			// not a matching failure, and reporting it as "not found" is
+			// misleading (the attachment ID above resolved successfully).
+			if ( $attachment_id ) {
+				$job['skipped']++;
+				if ( $rh ) {
+					fputcsv( $rh, array( $url, $clean_alt, 'Already up to date', '-', '-', '-', '-', '-', 'Media Library attachment found — alt text already matches, nothing to change' ) );
+				}
+				$batch_log[] = array( 'url' => $url, 'status' => 'skipped', 'msg' => 'Attachment #' . $attachment_id . ' found — alt text already matches, nothing to change' );
+			} else {
+				$job['not_found'][] = $url;
+				if ( $rh ) {
+					fputcsv( $rh, array( $url, $clean_alt, 'Not found', '-', '-', '-', '-', '-', 'No attachment or content match found' ) );
+				}
+				$batch_log[] = array( 'url' => $url, 'status' => 'not_found', 'msg' => 'No attachment or content match found' );
+			}
+			continue;
+		}
+
+		if ( $rh ) {
+			foreach ( $changes as $chg ) {
+				$where = $chg['location'];
+				if ( (int) $chg['count'] > 1 ) {
+					$where .= ' (' . (int) $chg['count'] . ' images)';
+				}
+				fputcsv( $rh, array(
+					$url,
+					$chg['new'],
+					$where,
+					$chg['title'],
+					$chg['type'],
+					$chg['old'],
+					$chg['edit'],
+					$chg['view'],
+					'Updated',
+				) );
+			}
+		}
+
+		$batch_log[] = array(
+			'url'    => $url,
+			'status' => 'updated',
+			'msg'    => 'Alt → "' . seobulkkit_console_snip( $clean_alt ) . '" (' . count( $changes ) . ' location(s))',
+		);
+	}
+
+	if ( $rh ) {
+		fclose( $rh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+	fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+
+	$job['offset'] = $row_index;
+	if ( $row_index >= (int) $job['total'] ) {
+		$job['done'] = true;
+		seobulkkit_clear_page_caches();
+	}
+
+	update_option( SEOBULKKIT_ALT_OPTION_KEY, $job, false );
+
+	$payload         = seobulkkit_alt_progress_payload( $job );
+	$payload['rows'] = $batch_log;
+	wp_send_json_success( $payload );
+} );
+
+function seobulkkit_alt_progress_payload( $job ) {
+	$total = max( 1, (int) $job['total'] );
+	return array(
+		'total'           => (int) $job['total'],
+		'offset'          => (int) $job['offset'],
+		'media_updated'   => (int) $job['media_updated'],
+		'content_updated' => (int) $job['content_updated'],
+		'skipped'         => (int) $job['skipped'],
+		'not_found'       => array_values( $job['not_found'] ),
+		'percent'         => min( 100, round( ( (int) $job['offset'] / $total ) * 100 ) ),
+		'done'            => ! empty( $job['done'] ),
+	);
+}
+
+/* ============================================================
+ * 8. RESET / CLEAR JOB
+ * ============================================================ */
+function seobulkkit_alt_clear_job() {
+	$job = get_option( SEOBULKKIT_ALT_OPTION_KEY );
+	if ( $job && ! empty( $job['file'] ) && file_exists( $job['file'] ) ) {
+		wp_delete_file( $job['file'] );
+	}
+	if ( $job && ! empty( $job['report'] ) && file_exists( $job['report'] ) ) {
+		wp_delete_file( $job['report'] );
+	}
+	delete_option( SEOBULKKIT_ALT_OPTION_KEY );
+}
+
+/* ============================================================
+ * 8b. DOWNLOAD REPORT (admin only, forced download)
+ * ============================================================ */
+add_action( 'admin_post_seobulkkit_alt_download_report', function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Permission denied.' );
+	}
+	check_admin_referer( 'seobulkkit_alt_download' );
+
+	$job = get_option( SEOBULKKIT_ALT_OPTION_KEY );
+	if ( ! $job || empty( $job['report'] ) || ! file_exists( $job['report'] ) ) {
+		wp_die( 'No report is available yet. Load a CSV and run the import first.' );
+	}
+
+	while ( ob_get_level() ) {
+		ob_end_clean();
+	}
+	nocache_headers();
+	header( 'Content-Type: text/csv; charset=utf-8' );
+	$_domain = wp_parse_url( home_url(), PHP_URL_HOST );
+	header( 'Content-Disposition: attachment; filename="' . $_domain . '-ALT_Text_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
+	$_csv_data = rtrim( file_get_contents( $job['report'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+	header( 'Content-Length: ' . strlen( $_csv_data ) );
+	echo $_csv_data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	exit;
+} );
+
+/* ============================================================
+ * 9. ADMIN PAGE
+ * ============================================================ */
+function seobulkkit_alt_render_admin_page() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+
+	$notice = '';
+
+	if ( isset( $_POST['seobulkkit_alt_reset'] ) && check_admin_referer( 'seobulkkit_alt_reset', 'seobulkkit_alt_reset_nonce' ) ) {
+		seobulkkit_alt_clear_job();
+		$notice = '<div class="notice notice-info"><p>Previous job cleared.</p></div>';
+	}
+
+	if ( isset( $_POST['seobulkkit_alt_do_upload'] ) ) {
+		$result = seobulkkit_alt_handle_upload();
+		if ( $result === true ) {
+			$notice = '<div class="notice notice-success"><p>CSV loaded. The import will start automatically below.</p></div>';
+		} else {
+			$notice = '<div class="notice notice-error"><p>' . esc_html( $result ) . '</p></div>';
+		}
+	}
+
+	$job         = get_option( SEOBULKKIT_ALT_OPTION_KEY );
+	$ajax_url    = admin_url( 'admin-ajax.php' );
+	$batch_nonce = wp_create_nonce( 'seobulkkit_alt_batch' );
+	$has_job     = $job && ! empty( $job['file'] ) && file_exists( $job['file'] );
+	$report_url  = wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_alt_download_report' ), 'seobulkkit_alt_download' );
+	?>
+		<?php echo wp_kses_post( $notice ); ?>
+
+		<div style="background:#fff;border:1px solid #ccd0d4;padding:14px 18px;margin:14px 0;border-radius:4px;">
+			<p style="margin:0;color:#666;">Updates the Media Library alt text <strong>and</strong> every place the image appears across your site: Classic editor, Gutenberg, Elementor, Beaver Builder, Divi, WPBakery, Oxygen, Bricks, and WordPress widgets (Media Image, Text, Custom HTML). An existing alt is replaced; a missing alt is added. Blank rows are skipped.</p>
+		</div>
+
+		<h2>Step 1: Upload CSV</h2>
+		<p style="color:#666;">Column order: <strong>Image URL, Alt Text</strong>. A header row is auto-detected. Size variants (scaled, -WxH, edited) are matched to the same image automatically.</p>
+		<p style="color:#666;"><strong>Upload limit:</strong> max file size on this server is <strong><?php echo esc_html( size_format( wp_max_upload_size() ) ); ?></strong>. There is no row-count limit, the file is processed in batches, but it must be under that size. A CSV with tens of thousands of rows is still only a few MB, so this is rarely a concern.</p>
+		<form method="post" enctype="multipart/form-data">
+			<?php wp_nonce_field( 'seobulkkit_alt_upload', 'seobulkkit_alt_upload_nonce' ); ?>
+			<input type="file" name="seobulkkit_alt_csv" accept=".csv,.xlsx" required>
+			<label style="margin-left:14px;">Batch size:
+				<input type="number" name="seobulkkit_alt_batch" value="<?php echo esc_attr( $has_job ? (int) $job['batch'] : SEOBULKKIT_ALT_DEFAULT_BATCH ); ?>" min="1" max="200" style="width:70px;">
+			</label>
+			<button type="submit" name="seobulkkit_alt_do_upload" value="1" class="button button-secondary">Load File</button>
+			<p style="color:#888;font-size:12px;margin-top:6px;">For a small file, raise the batch size so it finishes in fewer passes. Lower it on slow hosting.</p>
+		</form>
+
+		<?php if ( $has_job ) : ?>
+			<hr>
+			<h2>Step 2: Run Import</h2>
+			<p>
+				Total rows: <strong><?php echo (int) $job['total']; ?></strong> |
+				Processed: <strong id="seobulkkit-alt-offset"><?php echo (int) $job['offset']; ?></strong> |
+				Media Library: <strong id="seobulkkit-alt-media"><?php echo (int) $job['media_updated']; ?></strong> |
+				Page content (incl. Elementor): <strong id="seobulkkit-alt-content"><?php echo (int) $job['content_updated']; ?></strong> |
+				Skipped: <strong id="seobulkkit-alt-skipped"><?php echo (int) $job['skipped']; ?></strong> |
+				Not found: <strong id="seobulkkit-alt-nf"><?php echo count( $job['not_found'] ); ?></strong>
+			</p>
+
+			<div style="background:#e5e5e5;border-radius:4px;height:22px;width:100%;max-width:640px;overflow:hidden;margin:10px 0;">
+				<div id="seobulkkit-alt-bar" style="height:100%;width:<?php echo (int) ( $job['total'] ? round( ( $job['offset'] / max( 1, $job['total'] ) ) * 100 ) : 0 ); ?>%;background:#2271b1;transition:width .3s;"></div>
+			</div>
+
+			<p>
+				<button id="seobulkkit-alt-step" class="button button-secondary">Process One Batch</button>
+				<button id="seobulkkit-alt-auto" class="button button-primary">Auto-Run</button>
+				<button id="seobulkkit-alt-pause" class="button" style="display:none;">Pause</button>
+				<a href="<?php echo esc_url( $report_url ); ?>" class="button">Download report (CSV)</a>
+			</p>
+			<p style="color:#888;font-size:12px;">The report logs every change on its own line: Image URL, New Alt Text, Where Updated (Media Library or which page), Item Title, Item Type, the Old Value, an Edit Link, a View Link, and Status. So you can open each item and confirm. Opens in Excel.</p>
+			<p id="seobulkkit-alt-status" style="font-weight:600;color:#2271b1;"></p>
+			<?php seobulkkit_print_console_block( 'alt' ); ?>
+
+			<div id="seobulkkit-alt-complete" style="display:none;background:#edfaef;border:1px solid #46b450;padding:14px 18px;border-radius:4px;margin-top:14px;">
+				<h3 style="margin-top:0;">Import complete</h3>
+				<p id="seobulkkit-alt-summary"></p>
+				<p><a href="<?php echo esc_url( $report_url ); ?>" class="button button-primary">Download report (CSV)</a></p>
+				<div id="seobulkkit-alt-nf-wrap" style="display:none;">
+					<p><strong>Image URLs that could not be matched anywhere:</strong></p>
+					<textarea id="seobulkkit-alt-nf-list" readonly style="width:100%;max-width:640px;height:150px;font-family:monospace;font-size:12px;"></textarea>
+				</div>
+			</div>
+
+			<hr>
+			<form method="post" onsubmit="return confirm('Clear the current job and delete the uploaded CSV and report?');">
+				<?php wp_nonce_field( 'seobulkkit_alt_reset', 'seobulkkit_alt_reset_nonce' ); ?>
+				<button type="submit" name="seobulkkit_alt_reset" value="1" class="button">Reset / Clear Job</button>
+			</form>
+		<?php endif; ?>
+
+	<?php if ( $has_job ) : ?>
+	<?php
+	$seobulkkit_alt_js_data = array(
+		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+		'nonce'   => $batch_nonce,
+		'action'  => SEOBULKKIT_ALT_AJAX_ACTION,
+	);
+	wp_register_script( 'seobulkkit-alt-batch', false, array(), '1.0.0', true );
+	wp_enqueue_script( 'seobulkkit-alt-batch' );
+	wp_localize_script( 'seobulkkit-alt-batch', 'seobulkkitAltData', $seobulkkit_alt_js_data );
+	$seobulkkit_alt_inline_js = <<<'JS'
+	(function () {
+		var ajaxUrl = seobulkkitAltData.ajaxUrl;
+		var nonce   = seobulkkitAltData.nonce;
+		var action  = seobulkkitAltData.action;
+		var auto    = false;
+		var DELAY   = 500;
+
+		var stepBtn  = document.getElementById('seobulkkit-alt-step');
+		var autoBtn  = document.getElementById('seobulkkit-alt-auto');
+		var pauseBtn = document.getElementById('seobulkkit-alt-pause');
+		var status   = document.getElementById('seobulkkit-alt-status');
+		var con      = seobulkkitConsole('seobulkkit-alt-console', 'seobulkkit-alt-elapsed');
+
+		function setStatus(t){ status.textContent = t; }
+
+		function runBatch() {
+			setStatus('Processing...');
+			var body = new URLSearchParams();
+			body.append('action', action);
+			body.append('nonce', nonce);
+
+			fetch(ajaxUrl, { method:'POST', credentials:'same-origin', body: body })
+			.then(function(r){ return r.json(); })
+			.then(function(res){
+				if (!res || !res.success) {
+					setStatus('Error: ' + (res && res.data ? res.data : 'unknown') + '. Click Process One Batch to retry.');
+					auto = false; pauseBtn.style.display='none';
+					return;
+				}
+				var d = res.data;
+				document.getElementById('seobulkkit-alt-offset').textContent  = d.offset;
+				document.getElementById('seobulkkit-alt-media').textContent   = d.media_updated;
+				document.getElementById('seobulkkit-alt-content').textContent = d.content_updated;
+				document.getElementById('seobulkkit-alt-skipped').textContent = d.skipped;
+				document.getElementById('seobulkkit-alt-nf').textContent      = d.not_found.length;
+				document.getElementById('seobulkkit-alt-bar').style.width     = d.percent + '%';
+				con.log(d.rows);
+
+				if (d.done) { finish(d); return; }
+				setStatus(d.offset + ' / ' + d.total + ' processed.');
+				if (auto) { setTimeout(runBatch, DELAY); }
+			})
+			.catch(function(){
+				setStatus('Network error. Click Process One Batch to resume.');
+				auto = false; pauseBtn.style.display='none';
+			});
+		}
+
+		function finish(d) {
+			auto = false;
+			pauseBtn.style.display = 'none';
+			autoBtn.disabled = true;
+			stepBtn.disabled = true;
+			setStatus('Done.');
+			con.done('Done.');
+			document.getElementById('seobulkkit-alt-complete').style.display = 'block';
+			document.getElementById('seobulkkit-alt-summary').textContent =
+				'Media Library updated: ' + d.media_updated + '. Page content (incl. Elementor) updated: ' + d.content_updated +
+				'. Skipped: ' + d.skipped + '. Not matched anywhere: ' + d.not_found.length + '.';
+			if (d.not_found.length) {
+				document.getElementById('seobulkkit-alt-nf-wrap').style.display = 'block';
+				document.getElementById('seobulkkit-alt-nf-list').value = d.not_found.join('\n');
+			}
+		}
+
+		stepBtn.addEventListener('click', function(e){ e.preventDefault(); auto=false; pauseBtn.style.display='none'; runBatch(); });
+		autoBtn.addEventListener('click', function(e){ e.preventDefault(); auto=true; pauseBtn.style.display='inline-block'; runBatch(); });
+		pauseBtn.addEventListener('click', function(e){ e.preventDefault(); auto=false; pauseBtn.style.display='none'; setStatus('Paused. Click Auto-Run or Process One Batch to continue.'); });
+
+		// Start auto-running automatically on load.
+		auto = true;
+		pauseBtn.style.display = 'inline-block';
+		setStatus('Auto-running. Keep this tab open. Click Pause to stop.');
+		setTimeout(runBatch, 400);
+	})();
+JS;
+	wp_add_inline_script( 'seobulkkit-alt-batch', $seobulkkit_alt_inline_js );
+	endif;
+}
+
+/* ===================== TAB 3: LINK FIXER ===================== */
+define( 'SEOBULKKIT_LNK_OPTION_KEY', 'seobulkkit_lnk_link_fix_job' );
+define( 'SEOBULKKIT_LNK_AJAX_ACTION', 'seobulkkit_lnk_process_batch' );
+define( 'SEOBULKKIT_LNK_DEFAULT_BATCH', 5 );
+
+/* ============================================================
+ * 1. ADMIN MENU
+ * ============================================================ */
+/* ============================================================
+ * 2. HELPER: normalize a URL for tolerant matching
+ * ============================================================ */
+function seobulkkit_lnk_norm_url( $u ) {
+	$u = trim( html_entity_decode( (string) $u ) );
+	$u = preg_replace( '#^https?://#i', '', $u ); // drop scheme
+	$u = preg_replace( '#^www\.#i', '', $u );      // drop www.
+	$u = preg_replace( '~/?#/?$~', '', $u );        // drop a trailing empty hash fragment ("#", "#/", "/#/") some themes/builders append
+	$u = rtrim( $u, '/' );                          // drop trailing slash
+	return strtolower( $u );
+}
+
+function seobulkkit_lnk_url_match( $href, $old ) {
+	$href = seobulkkit_lnk_norm_url( $href );
+	$old  = seobulkkit_lnk_norm_url( $old );
+	return ( $href !== '' && $href === $old );
+}
+
+/* ============================================================
+ * 3. HELPER: resolve a page URL to a post ID
+ * ============================================================ */
+function seobulkkit_lnk_resolve_page( $raw_url ) {
+	$raw_url = trim( $raw_url );
+	// Strip stray sentence-ending punctuation some CSV/DOCX sources leave
+	// attached to a URL (e.g. "...new-order/." when it was the last word
+	// of a sentence) — never legitimately part of a WordPress permalink.
+	$raw_url = rtrim( $raw_url, '.,;:!?' );
+	if ( $raw_url === '' ) {
+		return 0;
+	}
+	$home  = home_url();
+	$path  = wp_parse_url( $raw_url, PHP_URL_PATH );
+	$path  = $path ? $path : '/';
+	$rebuilt = preg_replace( '#(?<!:)//+#', '/', trailingslashit( $home ) . ltrim( $path, '/' ) );
+
+	if ( trim( $path, '/' ) === '' ) {
+		$front = (int) get_option( 'page_on_front' );
+		if ( $front ) {
+			return $front;
+		}
+	}
+	$id = url_to_postid( $rebuilt );
+	if ( ! $id ) {
+		$id = url_to_postid( $raw_url );
+	}
+	return (int) $id;
+}
+
+/* ============================================================
+ * 4. HELPER: process <a> tags in an HTML string
+ * action: 'replace' | 'unwrap' | 'hash'
+ * Returns modified HTML; $count gets the number of links changed.
+ * ============================================================ */
+function seobulkkit_lnk_process_html( $html, $old_url, $action, $new_url, &$count ) {
+	return preg_replace_callback(
+		'/<a\b([^>]*)>(.*?)<\/a>/is',
+		function ( $m ) use ( $old_url, $action, $new_url, &$count ) {
+			$attrs = $m[1];
+			$inner = $m[2];
+
+			if ( ! preg_match( '/href\s*=\s*("|\')(.*?)\1/i', $attrs, $h ) ) {
+				return $m[0];
+			}
+			if ( ! seobulkkit_lnk_url_match( $h[2], $old_url ) ) {
+				return $m[0];
+			}
+
+			$count++;
+
+			if ( $action === 'unwrap' ) {
+				return $inner; // remove the link, keep the visible text
+			}
+
+			$target    = ( $action === 'hash' ) ? '#' : $new_url;
+			$new_attrs = preg_replace(
+				'/href\s*=\s*("|\')(.*?)\1/i',
+				'href="' . esc_attr( $target ) . '"',
+				$attrs
+			);
+			return '<a' . $new_attrs . '>' . $inner . '</a>';
+		},
+		$html
+	);
+}
+
+/* ============================================================
+ * 5. HELPER: LIKE seed (host + path, no scheme/www/trailing slash)
+ * ============================================================ */
+function seobulkkit_lnk_like_seed( $u ) {
+	$u = trim( html_entity_decode( (string) $u ) );
+	$u = preg_replace( '#^https?://#i', '', $u );
+	$u = preg_replace( '#^www\.#i', '', $u );
+	return rtrim( $u, '/' );
+}
+
+/* ============================================================
+ * 5b. HELPER: boundary-anchored raw swap inside Elementor data
+ * Swaps the URL wherever it appears as a quoted value, covering
+ * link controls, container links, mega-menu items, and inline
+ * <a href> HTML. Anchored on quote boundaries (real " or escaped
+ * \") so it cannot corrupt a longer URL that shares the prefix.
+ * Handles both escaped (\/) and plain (/) slash storage.
+ * ============================================================ */
+function seobulkkit_lnk_raw_swap( $raw, $old_url, $action, $new_url, &$count ) {
+	$target   = ( $action === 'replace' ) ? $new_url : '#';
+	$old_trim = rtrim( $old_url, '/' ); // strip trailing slash for matching only — matches both /url and /url/
+
+	// Use $target as-is for replacement so trailing slashes the user specified are preserved.
+	// Trail also swallows an optional trailing empty hash fragment ("#", "#/") that some
+	// themes/page builders append to hrefs — without it, those links never exact-match.
+	$variants = array(
+		// escaped-slash form (typical Elementor storage): https:\/\/...
+		array( str_replace( '/', '\\/', $old_trim ), str_replace( '/', '\\/', $target ), '(?:\\\\/)?(?:#(?:\\\\/)?)?' ),
+		// plain-slash form
+		array( $old_trim, $target, '(?:/)?(?:#/?)?' ),
+	);
+
+	foreach ( $variants as $v ) {
+		list( $needle, $repl, $trail ) = $v;
+		if ( $needle === '' ) {
+			continue;
+		}
+		$pattern = '#(\\\\?")' . preg_quote( $needle, '#' ) . $trail . '(\\\\?")#';
+		$raw = preg_replace_callback(
+			$pattern,
+			function ( $m ) use ( $repl, &$count ) {
+				$count++;
+				return $m[1] . $repl . $m[2];
+			},
+			$raw
+		);
+	}
+	return $raw;
+}
+
+/* ============================================================
+ * 5c. HELPER: process one post's Elementor data + page settings
+ * ============================================================ */
+function seobulkkit_lnk_elementor_one( $post_id, $old_url, $action, $new_url, &$count ) {
+	global $wpdb;
+	$changed = 0;
+
+	foreach ( array( '_elementor_data', '_elementor_page_settings' ) as $key ) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT meta_id, meta_value FROM {$wpdb->postmeta}
+				 WHERE post_id = %d AND meta_key = %s",
+				$post_id,
+				$key
+			)
+		);
+		foreach ( $rows as $r ) {
+			if ( ! is_string( $r->meta_value ) || $r->meta_value === '' ) {
+				continue;
+			}
+			$c   = 0;
+			$val = seobulkkit_lnk_raw_swap( $r->meta_value, $old_url, $action, $new_url, $c );
+			if ( $c > 0 && $val !== $r->meta_value ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- bulk batch update of a single row by meta_id (primary key); not a meta_value lookup, and caching would return stale results.
+				$wpdb->update( $wpdb->postmeta, array( 'meta_value' => $val ), array( 'meta_id' => $r->meta_id ), array( '%s' ), array( '%d' ) );
+				$changed += $c;
+			}
+		}
+	}
+
+	if ( $changed > 0 ) {
+		delete_post_meta( $post_id, '_elementor_css' ); // bust Elementor's cached CSS for this template/page
+		clean_post_cache( $post_id );
+		$count += $changed;
+
+		$ptype = get_post_type( $post_id );
+		if ( $ptype === 'elementor_library' ) {
+			$tt  = get_post_meta( $post_id, '_elementor_template_type', true );
+			$loc = 'Elementor template' . ( $tt ? ' (' . $tt . ')' : '' );
+		} else {
+			$loc = 'Elementor (' . ( $ptype ? $ptype : 'item' ) . ')';
+		}
+		seobulkkit_lnk_log_change( $loc, $post_id, $changed );
+	}
+}
+
+/* ============================================================
+ * 5d. SITE-WIDE: content, Elementor (incl. header/footer
+ *     templates), and navigation menus.
+ * ============================================================ */
+function seobulkkit_lnk_log_change( $location, $post_id, $count, $title_override = '', $edit_override = '', $view_override = '' ) {
+	if ( ! isset( $GLOBALS['seobulkkit_lnk_change_log'] ) || ! is_array( $GLOBALS['seobulkkit_lnk_change_log'] ) ) {
+		$GLOBALS['seobulkkit_lnk_change_log'] = array();
+	}
+	$t = seobulkkit_csv_title( ( $title_override !== '' ) ? $title_override : ( get_the_title( $post_id ) ? get_the_title( $post_id ) : ( '#' . $post_id ) ) );
+	$e = ( $edit_override !== '' ) ? $edit_override : admin_url( 'post.php?post=' . $post_id . '&action=edit' );
+	$v = ( $view_override !== '' ) ? $view_override : ( get_permalink( $post_id ) ? get_permalink( $post_id ) : '' );
+	$GLOBALS['seobulkkit_lnk_change_log'][] = array(
+		'location' => $location,
+		'title'    => $t,
+		'type'     => get_post_type( $post_id ) ? get_post_type( $post_id ) : '',
+		'edit'     => $e,
+		'view'     => $v,
+		'count'    => (int) $count,
+	);
+}
+
+function seobulkkit_lnk_sitewide_content( $old_url, $action, $new_url, &$count ) {
+	global $wpdb;
+	$seed = seobulkkit_lnk_like_seed( $old_url );
+	if ( $seed === '' ) {
+		return;
+	}
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+	$rows = $wpdb->get_results(
+		$wpdb->prepare(
+			"SELECT ID, post_content FROM {$wpdb->posts}
+			 WHERE post_status NOT IN ('trash','auto-draft')
+			 AND post_content LIKE %s",
+			'%' . $wpdb->esc_like( $seed ) . '%'
+		)
+	);
+	foreach ( $rows as $p ) {
+		$c   = 0;
+		$new = seobulkkit_lnk_process_html( $p->post_content, $old_url, $action, $new_url, $c );
+		if ( $c > 0 && $new !== $p->post_content ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+			$wpdb->update( $wpdb->posts, array( 'post_content' => $new ), array( 'ID' => $p->ID ), array( '%s' ), array( '%d' ) );
+			clean_post_cache( $p->ID );
+			$count += $c;
+			seobulkkit_lnk_log_change( 'Page content', (int) $p->ID, $c );
+		}
+	}
+}
+
+function seobulkkit_lnk_sitewide_elementor( $old_url, $action, $new_url, &$count ) {
+	global $wpdb;
+	$host = preg_replace( '#/.*$#', '', seobulkkit_lnk_like_seed( $old_url ) ); // domain only
+	if ( $host === '' ) {
+		return;
+	}
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+	$ids = $wpdb->get_col(
+		$wpdb->prepare(
+			"SELECT DISTINCT post_id FROM {$wpdb->postmeta}
+			 WHERE meta_key IN ('_elementor_data','_elementor_page_settings')
+			 AND meta_value LIKE %s",
+			'%' . $wpdb->esc_like( $host ) . '%'
+		)
+	);
+	foreach ( $ids as $pid ) {
+		seobulkkit_lnk_elementor_one( (int) $pid, $old_url, $action, $new_url, $count );
+	}
+}
+
+function seobulkkit_lnk_sitewide_menus( $old_url, $action, $new_url, &$count ) {
+	global $wpdb;
+	$host = preg_replace( '#/.*$#', '', seobulkkit_lnk_like_seed( $old_url ) );
+	if ( $host === '' ) {
+		return;
+	}
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+	$rows = $wpdb->get_results(
+		$wpdb->prepare(
+			"SELECT post_id, meta_value FROM {$wpdb->postmeta}
+			 WHERE meta_key = '_menu_item_url' AND meta_value LIKE %s",
+			'%' . $wpdb->esc_like( $host ) . '%'
+		)
+	);
+	$target = ( $action === 'replace' ) ? $new_url : '#';
+	foreach ( $rows as $r ) {
+		if ( seobulkkit_lnk_url_match( $r->meta_value, $old_url ) ) {
+			update_post_meta( (int) $r->post_id, '_menu_item_url', $target );
+			$count++;
+
+			$menus     = wp_get_post_terms( (int) $r->post_id, 'nav_menu', array( 'fields' => 'names' ) );
+			$menu_name = ( ! is_wp_error( $menus ) && ! empty( $menus ) ) ? $menus[0] : 'menu';
+			$label     = seobulkkit_csv_title( get_the_title( (int) $r->post_id ) );
+			seobulkkit_lnk_log_change(
+				'Menu: ' . $menu_name,
+				(int) $r->post_id,
+				1,
+				( $label ? $label : 'menu item' ),
+				admin_url( 'nav-menus.php' ),
+				''
+			);
+		}
+	}
+}
+
+/* ============================================================
+ * 6. HANDLE CSV UPLOAD (creates the job)
+ * ============================================================ */
+function seobulkkit_lnk_handle_upload() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return 'You do not have permission to do this.';
+	}
+	if ( ! isset( $_POST['seobulkkit_lnk_upload_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['seobulkkit_lnk_upload_nonce'] ) ), 'seobulkkit_lnk_upload' ) ) {
+		return 'Security check failed. Please reload and try again.';
+	}
+	if ( empty( $_FILES['seobulkkit_lnk_csv']['tmp_name'] ) ) {
+		return 'No file was uploaded.';
+	}
+
+	$name = isset( $_FILES['seobulkkit_lnk_csv']['name'] ) ? sanitize_file_name( wp_unslash( $_FILES['seobulkkit_lnk_csv']['name'] ) ) : 'links.csv';
+	if ( ! preg_match( '/\.(csv|xlsx)$/i', $name ) ) {
+		return 'Please upload a .csv or .xlsx file.';
+	}
+
+	$upload = seobulkkit_handle_csv_upload( 'seobulkkit_lnk_csv' );
+	if ( is_wp_error( $upload ) ) {
+		return $upload->get_error_message();
+	}
+	$dest     = $upload['file'];
+	$dest_dir = dirname( $dest );
+
+	// Normalize line endings (Windows \r\n and classic Mac \r) and strip BOM.
+	$raw = file_get_contents( $dest );
+	if ( $raw !== false ) {
+		$raw = preg_replace( '/^\xEF\xBB\xBF/', '', $raw );
+		$raw = str_replace( array( "\r\n", "\r" ), "\n", $raw );
+		file_put_contents( $dest, $raw );
+	}
+
+	// Detect header + column mapping.
+	$idx_page = 1; // defaults match the sample data order: A=old, B=page, C=suggestion
+	$idx_old  = 0;
+	$idx_new  = 2;
+	$has_header = false;
+	$total      = 0;
+
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- CSV streaming; no WP_Filesystem equivalent.
+	if ( ( $fh = fopen( $dest, 'r' ) ) !== false ) {
+		$first = fgetcsv( $fh );
+		if ( $first !== false ) {
+			$cell0 = isset( $first[0] ) ? strtolower( trim( $first[0] ) ) : '';
+			$looks_url = ( strpos( $cell0, 'http' ) === 0 || strpos( $cell0, '/' ) === 0 );
+
+			if ( ! $looks_url ) {
+				$has_header     = true;
+				$header_matched = false;
+				foreach ( $first as $i => $head ) {
+					$h = strtolower( trim( $head ) );
+					if ( strpos( $h, 'page' ) !== false ) {
+						$idx_page       = $i;
+						$header_matched = true;
+					} elseif ( strpos( $h, 'suggest' ) !== false || strpos( $h, 'new' ) !== false || strpos( $h, 'replace' ) !== false ) {
+						$idx_new        = $i;
+						$header_matched = true;
+					} elseif ( strpos( $h, 'broken' ) !== false || strpos( $h, 'old' ) !== false || strpos( $h, 'existing' ) !== false || strpos( $h, 'current' ) !== false ) {
+						$idx_old        = $i;
+						$header_matched = true;
+					}
+				}
+			} else {
+				$total++; // first row was data
+			}
+		}
+		while ( fgetcsv( $fh ) !== false ) {
+			$total++;
+		}
+		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	if ( $total < 1 ) {
+		wp_delete_file( $dest );
+		return 'The CSV appears to be empty.';
+	}
+
+	if ( $has_header && empty( $header_matched ) ) {
+		wp_delete_file( $dest );
+		return 'There is nothing to update in Link Fix — this file has no recognised link columns (expected headers like "Old Link", "Broken URL", "New Link", "Suggested URL"). Please add the correct file or check the sample file.';
+	}
+
+	$batch       = isset( $_POST['seobulkkit_lnk_batch'] ) ? max( 1, (int) $_POST['seobulkkit_lnk_batch'] ) : SEOBULKKIT_LNK_DEFAULT_BATCH;
+	$remove_mode = ( isset( $_POST['seobulkkit_lnk_remove_mode'] ) && $_POST['seobulkkit_lnk_remove_mode'] === 'unwrap' ) ? 'unwrap' : 'hash';
+	$scope       = ( isset( $_POST['seobulkkit_lnk_scope'] ) && $_POST['seobulkkit_lnk_scope'] === 'site' ) ? 'site' : 'page';
+
+	$report = trailingslashit( $dest_dir ) . 'report-' . time() . '.csv';
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- CSV streaming; no WP_Filesystem equivalent.
+	if ( ( $rh = fopen( $report, 'w' ) ) !== false ) {
+		fwrite( $rh, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+		fputcsv( $rh, array( 'Broken Link', 'New Link', 'Action', 'Where Updated', 'Item Title', 'Item Type', 'Edit Link', 'View Link', 'Status' ) );
+		fclose( $rh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	update_option( SEOBULKKIT_LNK_OPTION_KEY, array(
+		'file'        => $dest,
+		'report'      => $report,
+		'has_header'  => $has_header,
+		'idx_page'    => $idx_page,
+		'idx_old'     => $idx_old,
+		'idx_new'     => $idx_new,
+		'remove_mode' => $remove_mode,
+		'scope'       => $scope,
+		'total'       => $total,
+		'offset'      => 0,
+		'replaced'    => 0,
+		'removed'     => 0,
+		'skipped'     => 0,
+		'not_found'   => array(),
+		'batch'       => $batch,
+		'started'     => time(),
+		'done'        => false,
+	), false );
+
+	$map = sprintf(
+		'Detected columns -> Page: col %s, Broken link: col %s, Suggestion: col %s. Scope: %s. Removal mode: %s.',
+		chr( 65 + $idx_page ),
+		chr( 65 + $idx_old ),
+		chr( 65 + $idx_new ),
+		( $scope === 'page' ? 'only the page in the CSV' : 'entire site (content, Elementor, menus)' ),
+		( $remove_mode === 'hash' ? 'replace with #' : 'remove link, keep text' )
+	);
+	return $map;
+}
+
+/* ============================================================
+ * 7. AJAX: PROCESS ONE BATCH
+ * ============================================================ */
+add_action( 'wp_ajax_' . SEOBULKKIT_LNK_AJAX_ACTION, function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_send_json_error( 'permission' );
+	}
+	check_ajax_referer( 'seobulkkit_lnk_batch', 'nonce' );
+
+	$job = get_option( SEOBULKKIT_LNK_OPTION_KEY );
+	if ( ! $job || empty( $job['file'] ) || ! file_exists( $job['file'] ) ) {
+		wp_send_json_error( 'no-job' );
+	}
+	if ( ! empty( $job['done'] ) ) {
+		wp_send_json_success( seobulkkit_lnk_progress_payload( $job ) );
+	}
+
+	global $wpdb;
+	$batch_size  = max( 1, (int) $job['batch'] );
+	$start_index = (int) $job['offset'];
+	$skip_header = ! empty( $job['has_header'] );
+	$mode        = $job['remove_mode'];
+	$ip = (int) $job['idx_page']; $io = (int) $job['idx_old']; $in = (int) $job['idx_new'];
+
+	$fh = fopen( $job['file'], 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- CSV streaming; no WP_Filesystem equivalent.
+	if ( ! $fh ) {
+		wp_send_json_error( 'open-fail' );
+	}
+	if ( $skip_header ) {
+		fgetcsv( $fh );
+	}
+	$row_index = 0;
+	while ( $row_index < $start_index && fgetcsv( $fh ) !== false ) {
+		$row_index++;
+	}
+
+	$rh = ! empty( $job['report'] ) ? fopen( $job['report'], 'a' ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- CSV streaming; no WP_Filesystem equivalent.
+
+	$batch_log = array(); // per-row log for this batch, sent back to the browser for the live console.
+
+	$processed = 0;
+	while ( $processed < $batch_size && ( $row = fgetcsv( $fh ) ) !== false ) {
+		$row_index++;
+		$processed++;
+
+		$page_url = isset( $row[ $ip ] ) ? trim( $row[ $ip ] ) : '';
+		$old_url  = isset( $row[ $io ] ) ? trim( $row[ $io ] ) : '';
+		$new_raw  = isset( $row[ $in ] ) ? trim( $row[ $in ] ) : '';
+
+		if ( $page_url === '' || $old_url === '' ) {
+			$job['skipped']++;
+			if ( $rh ) {
+				fputcsv( $rh, array( $old_url, $new_raw, 'Skipped', '-', '-', '-', '-', '-', 'Missing page URL or broken link' ) );
+			}
+			$batch_log[] = array( 'url' => ( $old_url ? $old_url : '(blank)' ), 'status' => 'skipped', 'msg' => 'Missing page URL or broken link' );
+			continue;
+		}
+
+		// Blank suggestion = do nothing (skip this row).
+		if ( $new_raw === '' ) {
+			$job['skipped']++;
+			if ( $rh ) {
+				fputcsv( $rh, array( $old_url, '(blank)', 'Skipped', '-', '-', '-', '-', '-', 'Suggestion blank, left unchanged' ) );
+			}
+			$batch_log[] = array( 'url' => $old_url, 'status' => 'skipped', 'msg' => 'Suggestion blank, left unchanged' );
+			continue;
+		}
+
+		// Decide action. Only an explicit remove instruction or "#" removes.
+		$is_remove = ( $new_raw === '#' || preg_match( '/^\s*remove\b/i', $new_raw ) );
+		if ( $is_remove ) {
+			$action     = $mode; // 'unwrap' or 'hash'
+			$new_url    = ( $mode === 'hash' ) ? '#' : '';
+			$action_lbl = ( $mode === 'hash' ) ? 'Set to #' : 'Removed (unwrapped)';
+			$shown_new  = ( $mode === 'hash' ) ? '#' : '(link removed)';
+		} else {
+			$action     = 'replace';
+			$new_url    = $new_raw;
+			$action_lbl = 'Replaced';
+			$shown_new  = $new_url;
+		}
+
+		$GLOBALS['seobulkkit_lnk_change_log'] = array(); // reset detailed log for this row
+
+		$content_changed   = 0;
+		$elementor_changed = 0;
+		$menu_changed      = 0;
+
+		if ( $job['scope'] === 'page' ) {
+			$post_id = seobulkkit_lnk_resolve_page( $page_url );
+			if ( ! $post_id ) {
+				$job['not_found'][] = $page_url . ' (page not found)';
+				if ( $rh ) {
+					fputcsv( $rh, array( $old_url, $shown_new, $action_lbl, '-', '-', '-', '-', '-', 'Page URL could not be resolved' ) );
+				}
+				$batch_log[] = array( 'url' => $old_url, 'status' => 'not_found', 'msg' => 'Page URL could not be resolved' );
+				continue;
+			}
+			$post = get_post( $post_id );
+			if ( $post ) {
+				$new_content = seobulkkit_lnk_process_html( $post->post_content, $old_url, $action, $new_url, $content_changed );
+				if ( $content_changed > 0 && $new_content !== $post->post_content ) {
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+					$wpdb->update( $wpdb->posts, array( 'post_content' => $new_content ), array( 'ID' => $post_id ), array( '%s' ), array( '%d' ) );
+					clean_post_cache( $post_id );
+					seobulkkit_lnk_log_change( 'Page content', $post_id, $content_changed );
+				}
+			}
+			seobulkkit_lnk_elementor_one( $post_id, $old_url, $action, $new_url, $elementor_changed );
+		} else {
+			// Site-wide: every page/post, all Elementor data (incl. header/footer templates), and menus.
+			seobulkkit_lnk_sitewide_content( $old_url, $action, $new_url, $content_changed );
+			seobulkkit_lnk_sitewide_elementor( $old_url, $action, $new_url, $elementor_changed );
+			seobulkkit_lnk_sitewide_menus( $old_url, $action, $new_url, $menu_changed );
+		}
+
+		$changes       = isset( $GLOBALS['seobulkkit_lnk_change_log'] ) ? $GLOBALS['seobulkkit_lnk_change_log'] : array();
+		$total_changed = $content_changed + $elementor_changed + $menu_changed;
+
+		if ( $total_changed === 0 || empty( $changes ) ) {
+			$job['not_found'][] = $old_url . ' (not found anywhere)';
+			if ( $rh ) {
+				fputcsv( $rh, array( $old_url, $shown_new, $action_lbl, '-', '-', '-', '-', '-', 'Link not found' ) );
+			}
+			$batch_log[] = array( 'url' => $old_url, 'status' => 'not_found', 'msg' => 'Link not found anywhere' );
+			continue;
+		}
+
+		if ( $action === 'replace' ) {
+			$job['replaced']++;
+		} else {
+			$job['removed']++;
+		}
+
+		// One detailed line per actual change: where, what item, and how many links.
+		if ( $rh ) {
+			foreach ( $changes as $chg ) {
+				$where = $chg['location'];
+				if ( (int) $chg['count'] > 1 ) {
+					$where .= ' (' . (int) $chg['count'] . ' links)';
+				}
+				fputcsv( $rh, array(
+					$old_url,
+					$shown_new,
+					$action_lbl,
+					$where,
+					$chg['title'],
+					$chg['type'],
+					$chg['edit'],
+					$chg['view'],
+					'Updated',
+				) );
+			}
+		}
+
+		$batch_log[] = array(
+			'url'    => $old_url,
+			'status' => ( $action === 'replace' ) ? 'replaced' : 'removed',
+			'msg'    => $action_lbl . ' → ' . seobulkkit_console_snip( $shown_new, 50 ) . ' (' . count( $changes ) . ' location(s))',
+		);
+	}
+
+	if ( $rh ) {
+		fclose( $rh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+	fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+
+	$job['offset'] = $row_index;
+	if ( $row_index >= (int) $job['total'] ) {
+		$job['done'] = true;
+		seobulkkit_clear_page_caches();
+	}
+
+	update_option( SEOBULKKIT_LNK_OPTION_KEY, $job, false );
+
+	$payload         = seobulkkit_lnk_progress_payload( $job );
+	$payload['rows'] = $batch_log;
+	wp_send_json_success( $payload );
+} );
+
+function seobulkkit_lnk_progress_payload( $job ) {
+	$total = max( 1, (int) $job['total'] );
+	return array(
+		'total'     => (int) $job['total'],
+		'offset'    => (int) $job['offset'],
+		'replaced'  => (int) $job['replaced'],
+		'removed'   => (int) $job['removed'],
+		'skipped'   => (int) $job['skipped'],
+		'not_found' => array_values( $job['not_found'] ),
+		'percent'   => min( 100, round( ( (int) $job['offset'] / $total ) * 100 ) ),
+		'done'      => ! empty( $job['done'] ),
+	);
+}
+
+/* ============================================================
+ * 8. RESET / CLEAR JOB
+ * ============================================================ */
+function seobulkkit_lnk_clear_job() {
+	$job = get_option( SEOBULKKIT_LNK_OPTION_KEY );
+	if ( $job && ! empty( $job['file'] ) && file_exists( $job['file'] ) ) {
+		wp_delete_file( $job['file'] );
+	}
+	if ( $job && ! empty( $job['report'] ) && file_exists( $job['report'] ) ) {
+		wp_delete_file( $job['report'] );
+	}
+	delete_option( SEOBULKKIT_LNK_OPTION_KEY );
+}
+
+/* ============================================================
+ * 8b. DOWNLOAD REPORT
+ * ============================================================ */
+add_action( 'admin_post_seobulkkit_lnk_download_report', function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Permission denied.' );
+	}
+	check_admin_referer( 'seobulkkit_lnk_download' );
+
+	$job = get_option( SEOBULKKIT_LNK_OPTION_KEY );
+	if ( ! $job || empty( $job['report'] ) || ! file_exists( $job['report'] ) ) {
+		wp_die( 'No report is available yet. Load a CSV and run first.' );
+	}
+	while ( ob_get_level() ) {
+		ob_end_clean();
+	}
+	nocache_headers();
+	header( 'Content-Type: text/csv; charset=utf-8' );
+	$_domain = wp_parse_url( home_url(), PHP_URL_HOST );
+	header( 'Content-Disposition: attachment; filename="' . $_domain . '-Link_Fix_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
+	$_csv_data = rtrim( file_get_contents( $job['report'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+	header( 'Content-Length: ' . strlen( $_csv_data ) );
+	echo $_csv_data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	exit;
+} );
+
+/* ============================================================
+ * 9. ADMIN PAGE
+ * ============================================================ */
+function seobulkkit_lnk_render_admin_page() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+
+	$notice = '';
+
+	if ( isset( $_POST['seobulkkit_lnk_reset'] ) && check_admin_referer( 'seobulkkit_lnk_reset', 'seobulkkit_lnk_reset_nonce' ) ) {
+		seobulkkit_lnk_clear_job();
+		$notice = '<div class="notice notice-info"><p>Previous job cleared.</p></div>';
+	}
+
+	if ( isset( $_POST['seobulkkit_lnk_do_upload'] ) ) {
+		$result = seobulkkit_lnk_handle_upload();
+		if ( is_string( $result ) && strpos( $result, 'Detected columns' ) === 0 ) {
+			$notice = '<div class="notice notice-success"><p>CSV loaded. ' . esc_html( $result ) . ' The run starts automatically below.</p></div>';
+		} else {
+			$notice = '<div class="notice notice-error"><p>' . esc_html( $result ) . '</p></div>';
+		}
+	}
+
+	$job         = get_option( SEOBULKKIT_LNK_OPTION_KEY );
+	$ajax_url    = admin_url( 'admin-ajax.php' );
+	$batch_nonce = wp_create_nonce( 'seobulkkit_lnk_batch' );
+	$has_job     = $job && ! empty( $job['file'] ) && file_exists( $job['file'] );
+	$report_url  = wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_lnk_download_report' ), 'seobulkkit_lnk_download' );
+	?>
+		<?php echo wp_kses_post( $notice ); ?>
+
+		<div style="background:#fff;border:1px solid #ccd0d4;padding:14px 18px;margin:14px 0;border-radius:4px;">
+			<p style="margin:0;color:#666;">Finds each old link and replaces or removes it. Site-wide scope covers all page/post content, all Elementor data (including header and footer templates), and your navigation menus, so links in menus and global templates are caught too. Multilingual (Polylang/WPML) duplicates are covered automatically. Clear your caches afterwards.</p>
+		</div>
+
+		<h2>Step 1: Upload CSV</h2>
+		<p style="color:#666;">Header names are auto-detected: <strong>Page URL</strong>, <strong>Broken Link</strong>, <strong>Broken Link Suggestions</strong>. A suggestion of <strong>Remove This URL</strong> (or just <code>#</code>) removes the link. A real URL replaces it. A <strong>blank</strong> suggestion is left unchanged (nothing happens to that row).</p>
+		<form method="post" enctype="multipart/form-data">
+			<?php wp_nonce_field( 'seobulkkit_lnk_upload', 'seobulkkit_lnk_upload_nonce' ); ?>
+			<p>
+				<strong>Where to fix the links:</strong><br>
+				<label style="margin-right:18px;"><input type="radio" name="seobulkkit_lnk_scope" value="site"> Entire site (content, Elementor header/footer, menus) &mdash; recommended for menu and template links</label><br>
+				<label><input type="radio" name="seobulkkit_lnk_scope" value="page" checked> Only the page named in the CSV</label>
+			</p>
+			<p>
+				<strong>When a row says Remove:</strong><br>
+				<label style="margin-right:18px;"><input type="radio" name="seobulkkit_lnk_remove_mode" value="unwrap"> Remove the link, keep the visible text</label>
+				<label><input type="radio" name="seobulkkit_lnk_remove_mode" value="hash" checked> Replace the link with <code>#</code></label>
+			</p>
+			<p>
+				<input type="file" name="seobulkkit_lnk_csv" accept=".csv,.xlsx" required>
+				<label style="margin-left:14px;">Batch size:
+					<input type="number" name="seobulkkit_lnk_batch" value="<?php echo esc_attr( $has_job ? (int) $job['batch'] : SEOBULKKIT_LNK_DEFAULT_BATCH ); ?>" min="1" max="200" style="width:70px;">
+				</label>
+				<button type="submit" name="seobulkkit_lnk_do_upload" value="1" class="button button-secondary">Load File</button>
+			</p>
+		</form>
+
+		<?php if ( $has_job ) : ?>
+			<hr>
+			<h2>Step 2: Run</h2>
+			<p>
+				Total rows: <strong><?php echo (int) $job['total']; ?></strong> |
+				Processed: <strong id="seobulkkit-lnk-offset"><?php echo (int) $job['offset']; ?></strong> |
+				Replaced: <strong id="seobulkkit-lnk-rep"><?php echo (int) $job['replaced']; ?></strong> |
+				Removed: <strong id="seobulkkit-lnk-rem"><?php echo (int) $job['removed']; ?></strong> |
+				Skipped: <strong id="seobulkkit-lnk-skip"><?php echo (int) $job['skipped']; ?></strong> |
+				Not found: <strong id="seobulkkit-lnk-nf"><?php echo count( $job['not_found'] ); ?></strong>
+			</p>
+
+			<div style="background:#e5e5e5;border-radius:4px;height:22px;width:100%;max-width:640px;overflow:hidden;margin:10px 0;">
+				<div id="seobulkkit-lnk-bar" style="height:100%;width:<?php echo (int) ( $job['total'] ? round( ( $job['offset'] / max( 1, $job['total'] ) ) * 100 ) : 0 ); ?>%;background:#2271b1;transition:width .3s;"></div>
+			</div>
+
+			<p>
+				<button id="seobulkkit-lnk-step" class="button button-secondary">Process One Batch</button>
+				<button id="seobulkkit-lnk-auto" class="button button-primary">Auto-Run</button>
+				<button id="seobulkkit-lnk-pause" class="button" style="display:none;">Pause</button>
+				<a href="<?php echo esc_url( $report_url ); ?>" class="button">Download report (CSV)</a>
+			</p>
+			<p style="color:#888;font-size:12px;">The report logs every individual change on its own line: Broken Link, New Link, Action, Where Updated (page, Elementor header/footer template, or which menu), Item Title, Item Type, Edit Link, View Link, Status. So you can open each item and confirm from-to. Opens in Excel.</p>
+			<p id="seobulkkit-lnk-status" style="font-weight:600;color:#2271b1;"></p>
+			<?php seobulkkit_print_console_block( 'lnk' ); ?>
+
+			<div id="seobulkkit-lnk-complete" style="display:none;background:#edfaef;border:1px solid #46b450;padding:14px 18px;border-radius:4px;margin-top:14px;">
+				<h3 style="margin-top:0;">Run complete</h3>
+				<p id="seobulkkit-lnk-summary"></p>
+				<p><a href="<?php echo esc_url( $report_url ); ?>" class="button button-primary">Download report (CSV)</a></p>
+				<div id="seobulkkit-lnk-nf-wrap" style="display:none;">
+					<p><strong>Rows where nothing was changed:</strong></p>
+					<textarea id="seobulkkit-lnk-nf-list" readonly style="width:100%;max-width:640px;height:150px;font-family:monospace;font-size:12px;"></textarea>
+				</div>
+			</div>
+
+			<hr>
+			<form method="post" onsubmit="return confirm('Clear the current job and delete the uploaded CSV and report?');">
+				<?php wp_nonce_field( 'seobulkkit_lnk_reset', 'seobulkkit_lnk_reset_nonce' ); ?>
+				<button type="submit" name="seobulkkit_lnk_reset" value="1" class="button">Reset / Clear Job</button>
+			</form>
+		<?php endif; ?>
+
+	<?php if ( $has_job ) : ?>
+	<?php
+	$seobulkkit_lnk_js_data = array(
+		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+		'nonce'   => $batch_nonce,
+		'action'  => SEOBULKKIT_LNK_AJAX_ACTION,
+	);
+	wp_register_script( 'seobulkkit-lnk-batch', false, array(), '1.0.0', true );
+	wp_enqueue_script( 'seobulkkit-lnk-batch' );
+	wp_localize_script( 'seobulkkit-lnk-batch', 'seobulkkitLnkData', $seobulkkit_lnk_js_data );
+	$seobulkkit_lnk_inline_js = <<<'JS'
+	(function () {
+		var ajaxUrl = seobulkkitLnkData.ajaxUrl;
+		var nonce   = seobulkkitLnkData.nonce;
+		var action  = seobulkkitLnkData.action;
+		var auto    = false;
+		var DELAY   = 500;
+
+		var stepBtn  = document.getElementById('seobulkkit-lnk-step');
+		var autoBtn  = document.getElementById('seobulkkit-lnk-auto');
+		var pauseBtn = document.getElementById('seobulkkit-lnk-pause');
+		var status   = document.getElementById('seobulkkit-lnk-status');
+		var con      = seobulkkitConsole('seobulkkit-lnk-console', 'seobulkkit-lnk-elapsed');
+
+		function setStatus(t){ status.textContent = t; }
+
+		function runBatch() {
+			setStatus('Processing...');
+			var body = new URLSearchParams();
+			body.append('action', action);
+			body.append('nonce', nonce);
+
+			fetch(ajaxUrl, { method:'POST', credentials:'same-origin', body: body })
+			.then(function(r){ return r.json(); })
+			.then(function(res){
+				if (!res || !res.success) {
+					setStatus('Error: ' + (res && res.data ? res.data : 'unknown') + '. Click Process One Batch to retry.');
+					auto = false; pauseBtn.style.display='none';
+					return;
+				}
+				var d = res.data;
+				document.getElementById('seobulkkit-lnk-offset').textContent = d.offset;
+				document.getElementById('seobulkkit-lnk-rep').textContent    = d.replaced;
+				document.getElementById('seobulkkit-lnk-rem').textContent    = d.removed;
+				document.getElementById('seobulkkit-lnk-skip').textContent   = d.skipped;
+				document.getElementById('seobulkkit-lnk-nf').textContent     = d.not_found.length;
+				document.getElementById('seobulkkit-lnk-bar').style.width    = d.percent + '%';
+				con.log(d.rows);
+
+				if (d.done) { finish(d); return; }
+				setStatus(d.offset + ' / ' + d.total + ' processed.');
+				if (auto) { setTimeout(runBatch, DELAY); }
+			})
+			.catch(function(){
+				setStatus('Network error. Click Process One Batch to resume.');
+				auto = false; pauseBtn.style.display='none';
+			});
+		}
+
+		function finish(d) {
+			auto = false;
+			pauseBtn.style.display = 'none';
+			autoBtn.disabled = true;
+			stepBtn.disabled = true;
+			setStatus('Done.');
+			con.done('Done.');
+			document.getElementById('seobulkkit-lnk-complete').style.display = 'block';
+			document.getElementById('seobulkkit-lnk-summary').textContent =
+				'Replaced: ' + d.replaced + '. Removed: ' + d.removed + '. Skipped: ' + d.skipped + '. Not found: ' + d.not_found.length + '.';
+			if (d.not_found.length) {
+				document.getElementById('seobulkkit-lnk-nf-wrap').style.display = 'block';
+				document.getElementById('seobulkkit-lnk-nf-list').value = d.not_found.join('\n');
+			}
+		}
+
+		stepBtn.addEventListener('click', function(e){ e.preventDefault(); auto=false; pauseBtn.style.display='none'; runBatch(); });
+		autoBtn.addEventListener('click', function(e){ e.preventDefault(); auto=true; pauseBtn.style.display='inline-block'; runBatch(); });
+		pauseBtn.addEventListener('click', function(e){ e.preventDefault(); auto=false; pauseBtn.style.display='none'; setStatus('Paused. Click Auto-Run or Process One Batch to continue.'); });
+
+		auto = true;
+		pauseBtn.style.display = 'inline-block';
+		setStatus('Auto-running. Keep this tab open. Click Pause to stop.');
+		setTimeout(runBatch, 400);
+	})();
+JS;
+	wp_add_inline_script( 'seobulkkit-lnk-batch', $seobulkkit_lnk_inline_js );
+	endif;
+}
+/* ============================================================
+ * TAB 4: ANCHOR TEXT FIXER (v2)
+ * ============================================================
+ * Matches a link by BOTH visible anchor text AND current URL.
+ * Only that exact link is changed - other uses of the same
+ * URL or same text elsewhere on the page are untouched.
+ *
+ * CSV: Page URL | Current Anchor Text | Current Hyperlink
+ *      | New Anchor Text | New Hyperlink
+ *
+ * Actions (from filled columns):
+ *   New Hyperlink only           -> change URL on that anchor only
+ *   New Anchor Text only         -> change visible text, URL stays
+ *   Both filled                  -> change text + URL together
+ *   New Hyperlink starts "Remove"-> remove link, keep visible text
+ *   Both blank                   -> row skipped
+ *
+ * Multiple instances: if the same anchor+URL pair appears
+ * more than once on the page the row is skipped and listed
+ * in a Needs Manual Review section at end of run.
+ *
+ * Covers: Gutenberg / Classic post_content + Elementor data.
+ * ============================================================ */
+
+define( 'SEOBULKKIT_ANCHOR_OPTION_KEY',    'seobulkkit_anchor_fix_job' );
+define( 'SEOBULKKIT_ANCHOR_AJAX_ACTION',   'seobulkkit_anchor_process_batch' );
+define( 'SEOBULKKIT_ANCHOR_DEFAULT_BATCH', 5 );
+
+/* ============================================================
+ * HELPER: extract href from <a> attributes string.
+ * Handles both plain and Elementor escaped-slash form (\/...).
+ * ============================================================ */
+function seobulkkit_anchor_extract_href( $attrs ) {
+	if ( preg_match( '/href\s*=\s*("|\')(.*?)\1/i', $attrs, $m ) ) {
+		return str_replace( '\/', '/', $m[2] ); // normalise \/
+	}
+	return '';
+}
+
+/* ============================================================
+ * HELPER: count + optionally apply changes to matching <a> tags.
+ * $mode  : 'count' (dry-run) | 'apply' (mutate)
+ * Returns array( 'changed' => N, 'multiple' => bool, 'html' => string )
+ * ============================================================ */
+function seobulkkit_anchor_process_html( $html, $current_anchor, $current_url, $new_anchor, $new_url, $action, $mode = 'apply' ) {
+	$matches = 0;
+
+	// Count pass - always run first.
+	preg_replace_callback(
+		'/<a\b([^>]*)>(.*?)<\/a>/is',
+		function ( $m ) use ( $current_anchor, $current_url, &$matches ) {
+			$href    = seobulkkit_anchor_extract_href( $m[1] );
+			$visible = trim( wp_strip_all_tags( $m[2] ) );
+			if ( seobulkkit_lnk_url_match( $href, $current_url )
+			  && strtolower( $visible ) === strtolower( trim( $current_anchor ) ) ) {
+				$matches++;
+			}
+			return $m[0];
+		},
+		$html
+	);
+
+	if ( $matches === 0 ) {
+		return array( 'changed' => 0, 'multiple' => false, 'html' => $html );
+	}
+	if ( $matches > 1 ) {
+		return array( 'changed' => 0, 'multiple' => true, 'html' => $html );
+	}
+
+	if ( $mode === 'count' ) {
+		return array( 'changed' => 1, 'multiple' => false, 'html' => $html );
+	}
+
+	// Apply pass.
+	$changed  = 0;
+	$new_html = preg_replace_callback(
+		'/<a\b([^>]*)>(.*?)<\/a>/is',
+		function ( $m ) use ( $current_anchor, $current_url, $new_anchor, $new_url, $action, &$changed ) {
+			$attrs   = $m[1];
+			$inner   = $m[2];
+			$href    = seobulkkit_anchor_extract_href( $attrs );
+			$visible = trim( wp_strip_all_tags( $inner ) );
+
+			if ( ! seobulkkit_lnk_url_match( $href, $current_url )
+			  || strtolower( $visible ) !== strtolower( trim( $current_anchor ) ) ) {
+				return $m[0];
+			}
+
+			$changed++;
+
+			// Remove: unwrap the link, keep visible text.
+			if ( $action === 'remove' ) {
+				return $inner;
+			}
+
+			$final_attrs = $attrs;
+			$final_inner = $inner;
+
+			// Replace URL.
+			if ( in_array( $action, array( 'replace_url', 'update_both' ), true ) && $new_url !== '' ) {
+				if ( preg_match( '/href\s*=\s*("|\')(.*?)\1/i', $attrs ) ) {
+					$final_attrs = preg_replace(
+						'/href\s*=\s*("|\')(.*?)\1/i',
+						'href="' . esc_attr( $new_url ) . '"',
+						$attrs
+					);
+				} else {
+					$final_attrs = ' href="' . esc_attr( $new_url ) . '"' . $attrs;
+				}
+			}
+
+			// Replace visible text.
+			if ( in_array( $action, array( 'update_text', 'update_both' ), true ) && $new_anchor !== '' ) {
+				$replaced    = false;
+				$final_inner = preg_replace_callback(
+					'/(?<![<>])([^<>]+)(?![<>])/u',
+					function ( $tm ) use ( $new_anchor, &$replaced ) {
+						if ( ! $replaced ) {
+							$replaced = true;
+							return esc_html( $new_anchor );
+						}
+						return $tm[1];
+					},
+					$inner
+				);
+				if ( wp_strip_all_tags( $final_inner ) === '' ) {
+					$final_inner = esc_html( $new_anchor );
+				}
+			}
+
+			return '<a' . $final_attrs . '>' . $final_inner . '</a>';
+		},
+		$html
+	);
+
+	return array( 'changed' => $changed, 'multiple' => false, 'html' => $new_html );
+}
+
+/* ============================================================
+ * HELPER: process one post's Elementor data for anchor fixer.
+ * Applies seobulkkit_anchor_process_html() to raw _elementor_data
+ * and _elementor_page_settings meta values.
+ * ============================================================ */
+function seobulkkit_anchor_elementor_one( $post_id, $current_anchor, $current_url, $new_anchor, $new_url, $action, &$count ) {
+	global $wpdb;
+	$changed = 0;
+
+	foreach ( array( '_elementor_data', '_elementor_page_settings' ) as $key ) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT meta_id, meta_value FROM {$wpdb->postmeta}
+				 WHERE post_id = %d AND meta_key = %s",
+				$post_id,
+				$key
+			)
+		);
+		foreach ( $rows as $r ) {
+			if ( ! is_string( $r->meta_value ) || $r->meta_value === '' ) {
+				continue;
+			}
+			$result = seobulkkit_anchor_process_html( $r->meta_value, $current_anchor, $current_url, $new_anchor, $new_url, $action );
+			if ( $result['changed'] > 0 && $result['html'] !== $r->meta_value ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- single-row update keyed by meta_id (primary key); not a meta_value lookup.
+				$wpdb->update( $wpdb->postmeta, array( 'meta_value' => $result['html'] ), array( 'meta_id' => $r->meta_id ), array( '%s' ), array( '%d' ) );
+				$changed += $result['changed'];
+			}
+		}
+	}
+
+	if ( $changed > 0 ) {
+		delete_post_meta( $post_id, '_elementor_css' );
+		clean_post_cache( $post_id );
+		$count += $changed;
+		seobulkkit_anchor_log_change( 'Elementor', $post_id, $changed );
+	}
+}
+
+/* ============================================================
+ * HELPER: log one change
+ * ============================================================ */
+function seobulkkit_anchor_log_change( $location, $post_id, $count, $title_override = '', $edit_override = '', $view_override = '' ) {
+	if ( ! isset( $GLOBALS['seobulkkit_anchor_change_log'] ) || ! is_array( $GLOBALS['seobulkkit_anchor_change_log'] ) ) {
+		$GLOBALS['seobulkkit_anchor_change_log'] = array();
+	}
+	$t = seobulkkit_csv_title( ( $title_override !== '' ) ? $title_override : ( get_the_title( $post_id ) ? get_the_title( $post_id ) : ( '#' . $post_id ) ) );
+	$e = ( $edit_override  !== '' ) ? $edit_override  : admin_url( 'post.php?post=' . $post_id . '&action=edit' );
+	$v = ( $view_override  !== '' ) ? $view_override  : ( get_permalink( $post_id ) ? get_permalink( $post_id ) : '' );
+	$GLOBALS['seobulkkit_anchor_change_log'][] = array(
+		'location' => $location,
+		'title'    => $t,
+		'type'     => get_post_type( $post_id ) ? get_post_type( $post_id ) : '',
+		'edit'     => $e,
+		'view'     => $v,
+		'count'    => (int) $count,
+	);
+}
+
+/* ============================================================
+ * HANDLE CSV UPLOAD (creates the job)
+ * ============================================================ */
+function seobulkkit_anchor_handle_upload() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return 'You do not have permission to do this.';
+	}
+	if ( ! isset( $_POST['seobulkkit_anchor_upload_nonce'] )
+	  || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['seobulkkit_anchor_upload_nonce'] ) ), 'seobulkkit_anchor_upload' ) ) {
+		return 'Security check failed. Please reload and try again.';
+	}
+	if ( empty( $_FILES['seobulkkit_anchor_csv']['tmp_name'] ) ) {
+		return 'No file was uploaded.';
+	}
+
+	$name = isset( $_FILES['seobulkkit_anchor_csv']['name'] ) ? sanitize_file_name( wp_unslash( $_FILES['seobulkkit_anchor_csv']['name'] ) ) : 'anchors.csv';
+	if ( ! preg_match( '/\.(csv|xlsx)$/i', $name ) ) {
+		return 'Please upload a .csv or .xlsx file.';
+	}
+
+	$upload = seobulkkit_handle_csv_upload( 'seobulkkit_anchor_csv' );
+	if ( is_wp_error( $upload ) ) {
+		return $upload->get_error_message();
+	}
+	$dest     = $upload['file'];
+	$dest_dir = dirname( $dest );
+
+	$raw = file_get_contents( $dest );
+	if ( $raw !== false ) {
+		$raw = preg_replace( '/^\xEF\xBB\xBF/', '', $raw );
+		$raw = str_replace( array( "\r\n", "\r" ), "\n", $raw );
+		file_put_contents( $dest, $raw );
+	}
+
+	// Detect header + column mapping.
+	// Default order: Page URL | Current Anchor Text | Current Hyperlink | New Anchor Text | New Hyperlink
+	$idx_page        = 0;
+	$idx_cur_anchor  = 1;
+	$idx_cur_url     = 2;
+	$idx_new_anchor  = 3;
+	$idx_new_url     = 4;
+	$has_header      = false;
+	$total           = 0;
+
+	if ( ( $fh = fopen( $dest, 'r' ) ) !== false ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		$first = fgetcsv( $fh );
+		if ( $first !== false ) {
+			$cell0 = isset( $first[0] ) ? strtolower( trim( $first[0] ) ) : '';
+			if ( strpos( $cell0, 'http' ) !== 0 && strpos( $cell0, '/' ) !== 0 ) {
+				$has_header     = true;
+				$header_matched = false;
+				foreach ( $first as $i => $head ) {
+					$h = strtolower( trim( $head ) );
+					if ( strpos( $h, 'page' ) !== false ) {
+						$idx_page       = $i;
+						$header_matched = true;
+					} elseif ( ( strpos( $h, 'current' ) !== false || strpos( $h, 'old' ) !== false )
+					        && strpos( $h, 'anchor' ) !== false ) {
+						$idx_cur_anchor = $i;
+						$header_matched = true;
+					} elseif ( ( strpos( $h, 'current' ) !== false || strpos( $h, 'old' ) !== false )
+					        && ( strpos( $h, 'url' ) !== false || strpos( $h, 'link' ) !== false || strpos( $h, 'hyper' ) !== false ) ) {
+						$idx_cur_url    = $i;
+						$header_matched = true;
+					} elseif ( ( strpos( $h, 'new' ) !== false )
+					        && strpos( $h, 'anchor' ) !== false ) {
+						$idx_new_anchor = $i;
+						$header_matched = true;
+					} elseif ( ( strpos( $h, 'new' ) !== false )
+					        && ( strpos( $h, 'url' ) !== false || strpos( $h, 'link' ) !== false || strpos( $h, 'hyper' ) !== false ) ) {
+						$idx_new_url    = $i;
+						$header_matched = true;
+					}
+				}
+			} else {
+				$total++;
+			}
+		}
+		while ( fgetcsv( $fh ) !== false ) { $total++; }
+		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	if ( $total < 1 ) {
+		wp_delete_file( $dest );
+		return 'The CSV appears to be empty.';
+	}
+
+	if ( $has_header && empty( $header_matched ) ) {
+		wp_delete_file( $dest );
+		return 'There is nothing to update in Anchor Fix — this file has no recognised anchor columns (expected headers like "Current Anchor Text", "New Anchor Text", "Current Hyperlink"). Please add the correct file or check the sample file.';
+	}
+
+	$batch  = isset( $_POST['seobulkkit_anchor_batch'] ) ? max( 1, (int) $_POST['seobulkkit_anchor_batch'] ) : SEOBULKKIT_ANCHOR_DEFAULT_BATCH;
+	$report = trailingslashit( $dest_dir ) . 'report-' . time() . '.csv';
+	if ( ( $rh = fopen( $report, 'w' ) ) !== false ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		fwrite( $rh, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+		fputcsv( $rh, array( 'Page URL', 'Current Anchor', 'Current URL', 'New Anchor', 'New URL', 'Action', 'Where Updated', 'Item Title', 'Edit Link', 'View Link', 'Status' ) );
+		fclose( $rh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	update_option( SEOBULKKIT_ANCHOR_OPTION_KEY, array(
+		'file'           => $dest,
+		'report'         => $report,
+		'has_header'     => $has_header,
+		'idx_page'       => $idx_page,
+		'idx_cur_anchor' => $idx_cur_anchor,
+		'idx_cur_url'    => $idx_cur_url,
+		'idx_new_anchor' => $idx_new_anchor,
+		'idx_new_url'    => $idx_new_url,
+		'total'          => $total,
+		'offset'         => 0,
+		'updated'        => 0,
+		'skipped'        => 0,
+		'not_found'      => array(),
+		'multiple'       => array(),
+		'batch'          => $batch,
+		'started'        => time(),
+		'done'           => false,
+	), false );
+
+	return sprintf(
+		'Detected columns -> Page: %s, Current anchor: %s, Current URL: %s, New anchor: %s, New URL: %s.',
+		chr( 65 + $idx_page ),
+		chr( 65 + $idx_cur_anchor ),
+		chr( 65 + $idx_cur_url ),
+		chr( 65 + $idx_new_anchor ),
+		chr( 65 + $idx_new_url )
+	);
+}
+
+/* ============================================================
+ * AJAX: PROCESS ONE BATCH
+ * ============================================================ */
+add_action( 'wp_ajax_' . SEOBULKKIT_ANCHOR_AJAX_ACTION, function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_send_json_error( 'permission' );
+	}
+	check_ajax_referer( 'seobulkkit_anchor_batch', 'nonce' );
+
+	$job = get_option( SEOBULKKIT_ANCHOR_OPTION_KEY );
+	if ( ! $job || empty( $job['file'] ) || ! file_exists( $job['file'] ) ) {
+		wp_send_json_error( 'no-job' );
+	}
+	if ( ! empty( $job['done'] ) ) {
+		wp_send_json_success( seobulkkit_anchor_progress_payload( $job ) );
+	}
+
+	global $wpdb;
+	$batch_size  = max( 1, (int) $job['batch'] );
+	$start_index = (int) $job['offset'];
+	$skip_header = ! empty( $job['has_header'] );
+	$ipa = (int) $job['idx_page'];
+	$ica = (int) $job['idx_cur_anchor'];
+	$icu = (int) $job['idx_cur_url'];
+	$ina = (int) $job['idx_new_anchor'];
+	$inu = (int) $job['idx_new_url'];
+
+	$fh = fopen( $job['file'], 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+	if ( ! $fh ) { wp_send_json_error( 'open-fail' ); }
+	if ( $skip_header ) { fgetcsv( $fh ); }
+
+$row_index = 0;
+	while ( $row_index < $start_index && fgetcsv( $fh ) !== false ) { $row_index++; }
+
+	// Save offset NOW before processing so a mid-batch PHP crash still advances.
+	$job['offset'] = min( $start_index + $batch_size, (int) $job['total'] );
+	update_option( SEOBULKKIT_ANCHOR_OPTION_KEY, $job, false );
+
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- CSV is streamed row by row; WP_Filesystem has no streaming equivalent.
+	$rh = ! empty( $job['report'] ) ? fopen( $job['report'], 'a' ) : false;
+	$batch_log = array(); // per-row log for this batch, sent back to the browser for the live console.
+	$processed = 0;
+	while ( $processed < $batch_size && ( $row = fgetcsv( $fh ) ) !== false ) {
+		$row_index++;
+		$processed++;
+
+		$page_url        = isset( $row[ $ipa ] ) ? trim( $row[ $ipa ] ) : '';
+		$current_anchor  = isset( $row[ $ica ] ) ? trim( $row[ $ica ] ) : '';
+		$current_url_raw = isset( $row[ $icu ] ) ? trim( $row[ $icu ] ) : '';
+		$new_anchor_txt  = isset( $row[ $ina ] ) ? trim( $row[ $ina ] ) : '';
+		$new_url_raw     = isset( $row[ $inu ] ) ? trim( $row[ $inu ] ) : '';
+
+		// Skip missing required fields.
+		if ( $page_url === '' || $current_anchor === '' || $current_url_raw === '' ) {
+			$job['skipped']++;
+			if ( $rh ) {
+				fputcsv( $rh, array( $page_url, $current_anchor, $current_url_raw, $new_anchor_txt, $new_url_raw, 'Skipped', '-', '-', '-', '-', 'Missing Page URL, Current Anchor Text, or Current Hyperlink' ) );
+			}
+			$batch_log[] = array( 'url' => ( $page_url ? $page_url : '(blank)' ), 'status' => 'skipped', 'msg' => 'Missing required fields' );
+			continue;
+		}
+
+		// Determine action from what is filled.
+		$is_remove = preg_match( '/^\s*remove\b/i', $new_url_raw );
+		if ( $is_remove ) {
+			$action     = 'remove';
+			$action_lbl = 'Removed hyperlink';
+			$new_url    = '';
+		} elseif ( $new_url_raw !== '' && $new_anchor_txt !== '' ) {
+			$action     = 'update_both';
+			$action_lbl = 'Updated text + URL';
+			$new_url    = $new_url_raw;
+		} elseif ( $new_url_raw !== '' ) {
+			$action     = 'replace_url';
+			$action_lbl = 'Updated URL only';
+			$new_url    = $new_url_raw;
+		} elseif ( $new_anchor_txt !== '' ) {
+			$action     = 'update_text';
+			$action_lbl = 'Updated anchor text only';
+			$new_url    = '';
+		} else {
+			$job['skipped']++;
+			if ( $rh ) {
+				fputcsv( $rh, array( $page_url, $current_anchor, $current_url_raw, '', '', 'Skipped', '-', '-', '-', '-', 'Both New Anchor Text and New Hyperlink are blank' ) );
+			}
+			$batch_log[] = array( 'url' => $page_url, 'status' => 'skipped', 'msg' => 'New Anchor Text and New Hyperlink both blank' );
+			continue;
+		}
+
+		// Resolve page to post ID.
+		$post_id = seobulkkit_lnk_resolve_page( $page_url );
+		if ( ! $post_id ) {
+			$job['not_found'][] = $page_url . ' (page not found)';
+			if ( $rh ) {
+				fputcsv( $rh, array( $page_url, $current_anchor, $current_url_raw, $new_anchor_txt, $new_url_raw, $action_lbl, '-', '-', '-', '-', 'Page URL could not be resolved' ) );
+			}
+			$batch_log[] = array( 'url' => $page_url, 'status' => 'not_found', 'msg' => 'Page URL could not be resolved' );
+			continue;
+		}
+
+		$GLOBALS['seobulkkit_anchor_change_log'] = array();
+		$content_changed   = 0;
+		$elementor_changed = 0;
+
+		// --- post_content ---
+		$post = get_post( $post_id );
+		if ( $post ) {
+			$result = seobulkkit_anchor_process_html( $post->post_content, $current_anchor, $current_url_raw, $new_anchor_txt, $new_url, $action );
+			if ( $result['multiple'] ) {
+				$job['multiple'][] = '"' . $current_anchor . '" + ' . $current_url_raw . ' (on ' . $page_url . ')';
+				if ( $rh ) {
+					fputcsv( $rh, array( $page_url, $current_anchor, $current_url_raw, $new_anchor_txt, $new_url_raw, $action_lbl, '-', '-', '-', '-', 'Skipped - same anchor+URL pair found multiple times on this page; needs manual review' ) );
+				}
+				$batch_log[] = array( 'url' => $page_url, 'status' => 'skipped', 'msg' => 'Same anchor+URL found multiple times — needs manual review' );
+				// Do not process Elementor either - flag the whole row.
+				continue;
+			}
+			if ( $result['changed'] > 0 && $result['html'] !== $post->post_content ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$wpdb->update( $wpdb->posts, array( 'post_content' => $result['html'] ), array( 'ID' => $post_id ), array( '%s' ), array( '%d' ) );
+				clean_post_cache( $post_id );
+				$content_changed += $result['changed'];
+				seobulkkit_anchor_log_change( 'Page content', $post_id, $result['changed'] );
+			}
+		}
+
+		// --- Elementor data ---
+		seobulkkit_anchor_elementor_one( $post_id, $current_anchor, $current_url_raw, $new_anchor_txt, $new_url, $action, $elementor_changed );
+
+		$changes       = isset( $GLOBALS['seobulkkit_anchor_change_log'] ) ? $GLOBALS['seobulkkit_anchor_change_log'] : array();
+		$total_changed = $content_changed + $elementor_changed;
+
+		if ( $total_changed === 0 || empty( $changes ) ) {
+			$job['not_found'][] = '"' . $current_anchor . '" (' . $current_url_raw . ') not found on ' . $page_url;
+			if ( $rh ) {
+				fputcsv( $rh, array( $page_url, $current_anchor, $current_url_raw, $new_anchor_txt, $new_url_raw, $action_lbl, '-', '-', '-', '-', 'Anchor + URL pair not found on page' ) );
+			}
+			$batch_log[] = array( 'url' => $page_url, 'status' => 'not_found', 'msg' => 'Anchor + URL pair not found on page' );
+			continue;
+		}
+
+		$job['updated']++;
+		if ( $rh ) {
+			foreach ( $changes as $chg ) {
+				$where = $chg['location'];
+				if ( (int) $chg['count'] > 1 ) { $where .= ' (' . (int) $chg['count'] . ' instances)'; }
+				fputcsv( $rh, array(
+					$page_url,
+					$current_anchor,
+					$current_url_raw,
+					( $new_anchor_txt !== '' ? $new_anchor_txt : '(unchanged)' ),
+					( $action === 'remove' ? '(link removed)' : ( $new_url !== '' ? $new_url : '(unchanged)' ) ),
+					$action_lbl,
+					$where,
+					$chg['title'],
+					$chg['edit'],
+					$chg['view'],
+					'Updated',
+				) );
+			}
+		}
+
+		$anchor_what = seobulkkit_console_snip( $current_anchor, 40 );
+		if ( $new_anchor_txt !== '' ) {
+			$anchor_what .= ' → "' . seobulkkit_console_snip( $new_anchor_txt, 40 ) . '"';
+		}
+		if ( $action === 'remove' ) {
+			$anchor_what .= ' (link removed)';
+		} elseif ( $new_url !== '' ) {
+			$anchor_what .= ' | URL → ' . seobulkkit_console_snip( $new_url, 40 );
+		}
+		$batch_log[] = array( 'url' => $page_url, 'status' => 'updated', 'msg' => $action_lbl . ': ' . $anchor_what );
+	}
+
+	if ( $rh ) { fclose( $rh ); } // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+
+	$job['offset'] = $row_index;
+	if ( $row_index >= (int) $job['total'] ) { $job['done'] = true; seobulkkit_clear_page_caches(); }
+	update_option( SEOBULKKIT_ANCHOR_OPTION_KEY, $job, false );
+
+	$payload         = seobulkkit_anchor_progress_payload( $job );
+	$payload['rows'] = $batch_log;
+	wp_send_json_success( $payload );
+} );
+
+function seobulkkit_anchor_progress_payload( $job ) {
+	$total = max( 1, (int) $job['total'] );
+	return array(
+		'total'     => (int) $job['total'],
+		'offset'    => (int) $job['offset'],
+		'updated'   => (int) $job['updated'],
+		'skipped'   => (int) $job['skipped'],
+		'not_found' => array_values( $job['not_found'] ),
+		'multiple'  => array_values( isset( $job['multiple'] ) ? $job['multiple'] : array() ),
+		'percent'   => min( 100, round( ( (int) $job['offset'] / $total ) * 100 ) ),
+		'done'      => ! empty( $job['done'] ),
+	);
+}
+
+/* ============================================================
+ * RESET / CLEAR JOB
+ * ============================================================ */
+function seobulkkit_anchor_clear_job() {
+	$job = get_option( SEOBULKKIT_ANCHOR_OPTION_KEY );
+	if ( $job && ! empty( $job['file'] )   && file_exists( $job['file'] ) )   { wp_delete_file( $job['file'] ); }
+	if ( $job && ! empty( $job['report'] ) && file_exists( $job['report'] ) ) { wp_delete_file( $job['report'] ); }
+	delete_option( SEOBULKKIT_ANCHOR_OPTION_KEY );
+}
+
+/* ============================================================
+ * DOWNLOAD REPORT
+ * ============================================================ */
+add_action( 'admin_post_seobulkkit_anchor_download_report', function () {
+	if ( ! current_user_can( 'manage_options' ) ) { wp_die( 'Permission denied.' ); }
+	check_admin_referer( 'seobulkkit_anchor_download' );
+	$job = get_option( SEOBULKKIT_ANCHOR_OPTION_KEY );
+	if ( ! $job || empty( $job['report'] ) || ! file_exists( $job['report'] ) ) {
+		wp_die( 'No report available yet. Load a CSV and run first.' );
+	}
+	while ( ob_get_level() ) {
+		ob_end_clean();
+	}
+	nocache_headers();
+	header( 'Content-Type: text/csv; charset=utf-8' );
+	$_domain = wp_parse_url( home_url(), PHP_URL_HOST );
+	header( 'Content-Disposition: attachment; filename="' . $_domain . '-Anchor_Fix_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
+	$_csv_data = rtrim( file_get_contents( $job['report'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+	header( 'Content-Length: ' . strlen( $_csv_data ) );
+	echo $_csv_data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	exit;
+} );
+
+/* ============================================================
+ * ADMIN PAGE RENDERER
+ * ============================================================ */
+function seobulkkit_anchor_render_admin_page() {
+	if ( ! current_user_can( 'manage_options' ) ) { return; }
+
+	$notice = '';
+	if ( isset( $_POST['seobulkkit_anchor_reset'] ) && check_admin_referer( 'seobulkkit_anchor_reset', 'seobulkkit_anchor_reset_nonce' ) ) {
+		seobulkkit_anchor_clear_job();
+		$notice = '<div class="notice notice-info"><p>Previous job cleared.</p></div>';
+	}
+	if ( isset( $_POST['seobulkkit_anchor_do_upload'] ) ) {
+		$result = seobulkkit_anchor_handle_upload();
+		if ( is_string( $result ) && strpos( $result, 'Detected columns' ) === 0 ) {
+			$notice = '<div class="notice notice-success"><p>CSV loaded. ' . esc_html( $result ) . ' The run starts automatically below.</p></div>';
+		} else {
+			$notice = '<div class="notice notice-error"><p>' . esc_html( $result ) . '</p></div>';
+		}
+	}
+
+	$job         = get_option( SEOBULKKIT_ANCHOR_OPTION_KEY );
+	$batch_nonce = wp_create_nonce( 'seobulkkit_anchor_batch' );
+	$has_job     = $job && ! empty( $job['file'] ) && file_exists( $job['file'] );
+	$report_url  = wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_anchor_download_report' ), 'seobulkkit_anchor_download' );
+	$multiple_ct = $has_job && isset( $job['multiple'] ) ? count( $job['multiple'] ) : 0;
+	?>
+	<?php echo wp_kses_post( $notice ); ?>
+
+	<div style="background:#fff;border:1px solid #ccd0d4;padding:14px 18px;margin:14px 0;border-radius:4px;">
+		<p style="margin:0;color:#666;">Matches a link by <strong>both</strong> anchor text and current URL, then changes only that exact link. Covers Gutenberg, Classic Editor, and Elementor page data. Clear caches after the run.</p>
+	</div>
+
+	<h2>Step 1: Upload CSV</h2>
+	<p style="color:#666;">Columns auto-detected: <strong>Page URL</strong>, <strong>Current Anchor Text</strong>, <strong>Current Hyperlink</strong>, <strong>New Anchor Text</strong>, <strong>New Hyperlink</strong>. Blank <em>New</em> columns are left unchanged. <em>New Hyperlink</em> starting with &ldquo;Remove&rdquo; removes the link and keeps the text.</p>
+	<form method="post" enctype="multipart/form-data">
+		<?php wp_nonce_field( 'seobulkkit_anchor_upload', 'seobulkkit_anchor_upload_nonce' ); ?>
+		<p>
+			<input type="file" name="seobulkkit_anchor_csv" accept=".csv,.xlsx" required>
+			<label style="margin-left:14px;">Batch size:
+				<input type="number" name="seobulkkit_anchor_batch" value="<?php echo esc_attr( $has_job ? (int) $job['batch'] : SEOBULKKIT_ANCHOR_DEFAULT_BATCH ); ?>" min="1" max="200" style="width:70px;">
+			</label>
+			<button type="submit" name="seobulkkit_anchor_do_upload" value="1" class="button button-secondary">Load File</button>
+		</p>
+	</form>
+
+	<?php if ( $has_job ) : ?>
+		<hr>
+		<h2>Step 2: Run</h2>
+		<p>
+			Total rows: <strong><?php echo (int) $job['total']; ?></strong> |
+			Processed: <strong id="seobulkkit-anchor-offset"><?php echo (int) $job['offset']; ?></strong> |
+			Updated: <strong id="seobulkkit-anchor-upd"><?php echo (int) $job['updated']; ?></strong> |
+			Skipped: <strong id="seobulkkit-anchor-skip"><?php echo (int) $job['skipped']; ?></strong> |
+			Not found: <strong id="seobulkkit-anchor-nf"><?php echo count( (array) $job['not_found'] ); ?></strong> |
+			<span style="color:#d63638;">Needs manual review: <strong id="seobulkkit-anchor-multi"><?php echo (int) $multiple_ct; ?></strong></span>
+		</p>
+
+		<div style="background:#e5e5e5;border-radius:4px;height:22px;width:100%;max-width:640px;overflow:hidden;margin:10px 0;">
+			<div id="seobulkkit-anchor-bar" style="height:100%;width:<?php echo (int) ( $job['total'] ? round( ( $job['offset'] / max( 1, $job['total'] ) ) * 100 ) : 0 ); ?>%;background:#2271b1;transition:width .3s;"></div>
+		</div>
+
+		<p>
+			<button id="seobulkkit-anchor-step"  class="button button-secondary">Process One Batch</button>
+			<button id="seobulkkit-anchor-auto"  class="button button-primary">Auto-Run</button>
+			<button id="seobulkkit-anchor-pause" class="button" style="display:none;">Pause</button>
+			<a href="<?php echo esc_url( $report_url ); ?>" class="button">Download report (CSV)</a>
+		</p>
+		<p style="color:#888;font-size:12px;">Report columns: Page URL, Current Anchor, Current URL, New Anchor, New URL, Action, Where Updated, Item Title, Edit Link, View Link, Status.</p>
+		<p id="seobulkkit-anchor-status" style="font-weight:600;color:#2271b1;"></p>
+		<?php seobulkkit_print_console_block( 'anchor' ); ?>
+
+		<div id="seobulkkit-anchor-complete" style="display:none;background:#edfaef;border:1px solid #46b450;padding:14px 18px;border-radius:4px;margin-top:14px;">
+			<h3 style="margin-top:0;">Run complete</h3>
+			<p id="seobulkkit-anchor-summary"></p>
+			<p><a href="<?php echo esc_url( $report_url ); ?>" class="button button-primary">Download report (CSV)</a></p>
+
+			<div id="seobulkkit-anchor-nf-wrap" style="display:none;margin-top:10px;">
+				<p><strong>Not found on page (anchor + URL pair missing):</strong></p>
+				<textarea id="seobulkkit-anchor-nf-list" readonly style="width:100%;max-width:700px;height:120px;font-family:monospace;font-size:12px;"></textarea>
+			</div>
+
+			<div id="seobulkkit-anchor-multi-wrap" style="display:none;margin-top:10px;background:#fff3cd;border:1px solid #ffc107;padding:12px 16px;border-radius:4px;">
+				<p style="margin-top:0;"><strong style="color:#856404;">Needs Manual Review &mdash; same anchor + URL found multiple times on the page:</strong></p>
+				<p style="color:#856404;font-size:13px;margin-bottom:6px;">These rows were skipped because the plugin cannot determine which instance to change. Open each page in the WordPress editor and make the change manually.</p>
+				<textarea id="seobulkkit-anchor-multi-list" readonly style="width:100%;max-width:700px;height:120px;font-family:monospace;font-size:12px;"></textarea>
+			</div>
+		</div>
+
+		<hr>
+		<form method="post" onsubmit="return confirm('Clear the current job and delete the uploaded CSV and report?');">
+			<?php wp_nonce_field( 'seobulkkit_anchor_reset', 'seobulkkit_anchor_reset_nonce' ); ?>
+			<button type="submit" name="seobulkkit_anchor_reset" value="1" class="button">Reset / Clear Job</button>
+		</form>
+	<?php endif; ?>
+
+	<?php if ( $has_job ) :
+	$seobulkkit_anchor_js_data = array(
+		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+		'nonce'   => $batch_nonce,
+		'action'  => SEOBULKKIT_ANCHOR_AJAX_ACTION,
+	);
+	wp_register_script( 'seobulkkit-anchor-batch', false, array(), '1.0.0', true );
+	wp_enqueue_script( 'seobulkkit-anchor-batch' );
+	wp_localize_script( 'seobulkkit-anchor-batch', 'seobulkkitAnchorData', $seobulkkit_anchor_js_data );
+	$seobulkkit_anchor_inline_js = <<<'JS'
+	(function () {
+		var ajaxUrl = seobulkkitAnchorData.ajaxUrl;
+		var nonce   = seobulkkitAnchorData.nonce;
+		var action  = seobulkkitAnchorData.action;
+		var auto     = false;
+		var DELAY    = 500;
+		var stepBtn  = document.getElementById('seobulkkit-anchor-step');
+		var autoBtn  = document.getElementById('seobulkkit-anchor-auto');
+		var pauseBtn = document.getElementById('seobulkkit-anchor-pause');
+		var status   = document.getElementById('seobulkkit-anchor-status');
+		var con      = seobulkkitConsole('seobulkkit-anchor-console', 'seobulkkit-anchor-elapsed');
+
+		function setStatus(t) { status.textContent = t; }
+
+		function runBatch() {
+			setStatus('Processing...');
+			var body = new URLSearchParams();
+			body.append('action', action);
+			body.append('nonce',  nonce);
+			fetch(ajaxUrl, { method: 'POST', credentials: 'same-origin', body: body })
+				.then(function (r) { return r.json(); })
+				.then(function (res) {
+					if (!res || !res.success) {
+						setStatus('Error: ' + (res && res.data ? res.data : 'unknown') + '. Click Process One Batch to retry.');
+						auto = false; pauseBtn.style.display = 'none';
+						return;
+					}
+					var d = res.data;
+					document.getElementById('seobulkkit-anchor-offset').textContent = d.offset;
+					document.getElementById('seobulkkit-anchor-upd').textContent    = d.updated;
+					document.getElementById('seobulkkit-anchor-skip').textContent   = d.skipped;
+					document.getElementById('seobulkkit-anchor-nf').textContent     = d.not_found.length;
+					document.getElementById('seobulkkit-anchor-multi').textContent  = d.multiple.length;
+					document.getElementById('seobulkkit-anchor-bar').style.width    = d.percent + '%';
+					con.log(d.rows);
+					if (d.done) { finish(d); return; }
+					setStatus(d.offset + ' / ' + d.total + ' processed.');
+					if (auto) { setTimeout(runBatch, DELAY); }
+				})
+				.catch(function () {
+					setStatus('Network error. Click Process One Batch to resume.');
+					auto = false; pauseBtn.style.display = 'none';
+				});
+		}
+
+		function finish(d) {
+			auto = false;
+			pauseBtn.style.display = 'none';
+			autoBtn.disabled       = true;
+			stepBtn.disabled       = true;
+			setStatus('Done.');
+			con.done('Done.');
+			document.getElementById('seobulkkit-anchor-complete').style.display = 'block';
+			document.getElementById('seobulkkit-anchor-summary').textContent =
+				'Updated: ' + d.updated +
+				'. Skipped: ' + d.skipped +
+				'. Not found: ' + d.not_found.length +
+				'. Needs manual review: ' + d.multiple.length + '.';
+
+			if (d.not_found.length) {
+				document.getElementById('seobulkkit-anchor-nf-wrap').style.display  = 'block';
+				document.getElementById('seobulkkit-anchor-nf-list').value = d.not_found.join('\n');
+			}
+			if (d.multiple.length) {
+				document.getElementById('seobulkkit-anchor-multi-wrap').style.display = 'block';
+				document.getElementById('seobulkkit-anchor-multi-list').value = d.multiple.join('\n');
+			}
+		}
+
+		stepBtn.addEventListener('click',  function (e) { e.preventDefault(); auto = false; pauseBtn.style.display = 'none'; runBatch(); });
+		autoBtn.addEventListener('click',  function (e) { e.preventDefault(); auto = true;  pauseBtn.style.display = 'inline-block'; runBatch(); });
+		pauseBtn.addEventListener('click', function (e) { e.preventDefault(); auto = false; pauseBtn.style.display = 'none'; setStatus('Paused. Click Auto-Run or Process One Batch to continue.'); });
+
+		auto = true;
+		pauseBtn.style.display = 'inline-block';
+		setStatus('Auto-running. Keep this tab open. Click Pause to stop.');
+		setTimeout(runBatch, 400);
+	})();
+JS;
+	wp_add_inline_script( 'seobulkkit-anchor-batch', $seobulkkit_anchor_inline_js );
+	endif;
+}
+
+/* ===================== TAB 6: FIND & REPLACE ===================== */
+
+define( 'SEOBULKKIT_FNR_OPTION_KEY',    'seobulkkit_fnr_job' );
+define( 'SEOBULKKIT_FNR_AJAX_ACTION',   'seobulkkit_fnr_process_batch' );
+define( 'SEOBULKKIT_FNR_DEFAULT_BATCH', 5 );
+
+/* ============================================================
+ * DOCX → rows (ZipArchive + SimpleXML — reads the first table)
+ * ============================================================ */
+/**
+ * Load DOCX XML with whatever parser this server has. Returns SimpleXMLElement or false.
+ * DOMDocument (ext-dom) is tried first because LIBXML_RECOVER salvages malformed XML
+ * that simplexml_load_string() rejects outright.
+ */
+function seobulkkit_docx_load_xml( $xml ) {
+	$prev = libxml_use_internal_errors( true );
+	$doc  = false;
+
+	try {
+		if ( class_exists( 'DOMDocument' ) && function_exists( 'simplexml_import_dom' ) ) {
+			$dom = new DOMDocument();
+			$dom->loadXML( $xml, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_RECOVER );
+			if ( $dom->documentElement ) {
+				$doc = simplexml_import_dom( $dom );
+			}
+		}
+
+		if ( ! $doc && function_exists( 'simplexml_load_string' ) ) {
+			$doc = simplexml_load_string( $xml, 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING );
+		}
+	} catch ( \Throwable $e ) {
+		$doc = false;
+	}
+
+	libxml_clear_errors();
+	libxml_use_internal_errors( $prev );
+
+	return $doc ? $doc : false;
+}
+
+/**
+ * Read word/_rels/document.xml.rels from an open DOCX zip and return a
+ * [ relationship-id => target URL ] map for external hyperlink relationships.
+ */
+function seobulkkit_docx_load_rels( $zip ) {
+	$map      = array();
+	$rels_xml = $zip->getFromName( 'word/_rels/document.xml.rels' );
+	if ( $rels_xml === false ) {
+		return $map;
+	}
+	$rels_xml = preg_replace( '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $rels_xml );
+	$doc = seobulkkit_docx_load_xml( $rels_xml );
+	if ( $doc ) {
+		foreach ( $doc->children() as $rel ) {
+			$attrs  = $rel->attributes();
+			$id     = isset( $attrs['Id'] ) ? (string) $attrs['Id'] : '';
+			$target = isset( $attrs['Target'] ) ? (string) $attrs['Target'] : '';
+			$mode   = isset( $attrs['TargetMode'] ) ? (string) $attrs['TargetMode'] : '';
+			if ( $id !== '' && $target !== '' && $mode === 'External' ) {
+				$map[ $id ] = $target;
+			}
+		}
+	}
+	if ( empty( $map ) && preg_match_all( '/Id="(rId\d+)"[^>]*Target="([^"]+)"[^>]*TargetMode="External"/', $rels_xml, $m, PREG_SET_ORDER ) ) {
+		foreach ( $m as $row ) {
+			$map[ $row[1] ] = html_entity_decode( $row[2], ENT_QUOTES | ENT_XML1, 'UTF-8' );
+		}
+	}
+	return $map;
+}
+
+/**
+ * Recursively render a DOCX XML node's visible text, converting any
+ * <w:hyperlink> into an inline <a href="..."> using the resolved target
+ * from $rels. An interlinking-suggestions doc's "Replace With" paragraph
+ * typically differs from "Find With" ONLY by a hyperlink wrapped around
+ * one phrase — without this, both sides collapse to identical plain text
+ * and the Find & Replace tool has nothing real to swap in.
+ */
+function seobulkkit_docx_node_text( $node, $rels ) {
+	$name = $node->getName();
+	if ( $name === 't' ) {
+		return (string) $node;
+	}
+	if ( $name === 'hyperlink' ) {
+		$r_attrs = $node->attributes( 'http://schemas.openxmlformats.org/officeDocument/2006/relationships' );
+		$rid     = isset( $r_attrs['id'] ) ? (string) $r_attrs['id'] : '';
+		$inner   = '';
+		foreach ( $node->children( 'http://schemas.openxmlformats.org/wordprocessingml/2006/main' ) as $child ) {
+			$inner .= seobulkkit_docx_node_text( $child, $rels );
+		}
+		$url = ( $rid !== '' && isset( $rels[ $rid ] ) ) ? $rels[ $rid ] : '';
+		if ( $url !== '' && trim( $inner ) !== '' ) {
+			return '<a href="' . esc_url( $url ) . '">' . $inner . '</a>';
+		}
+		return $inner;
+	}
+	if ( $name === 'r' ) {
+		// A run: check its rPr for bold/italic and wrap the run's own text
+		// accordingly. Word formatting is per-run, so this correctly captures
+		// a bold/italic phrase in the middle of an otherwise plain sentence
+		// (e.g. only "Hand-stitched details" bold, the rest plain) — the
+		// Find & Replace engine uses these tags to decide whether a
+		// suggestion is preserving or explicitly changing formatting; see
+		// seobulkkit_fnr_build_find_pattern() / seobulkkit_fnr_replace().
+		$is_bold = false;
+		$is_ital = false;
+		foreach ( $node->children( 'http://schemas.openxmlformats.org/wordprocessingml/2006/main' ) as $child ) {
+			if ( $child->getName() !== 'rPr' ) {
+				continue;
+			}
+			foreach ( $child->children( 'http://schemas.openxmlformats.org/wordprocessingml/2006/main' ) as $prop ) {
+				$pname = $prop->getName();
+				if ( $pname !== 'b' && $pname !== 'i' ) {
+					continue;
+				}
+				$attrs = $prop->attributes( 'http://schemas.openxmlformats.org/wordprocessingml/2006/main' );
+				$val   = isset( $attrs['val'] ) ? (string) $attrs['val'] : '';
+				$on    = ! in_array( $val, array( 'false', '0' ), true );
+				if ( $pname === 'b' ) {
+					$is_bold = $on;
+				} else {
+					$is_ital = $on;
+				}
+			}
+		}
+		$text = '';
+		foreach ( $node->children( 'http://schemas.openxmlformats.org/wordprocessingml/2006/main' ) as $child ) {
+			if ( $child->getName() === 't' ) {
+				$text .= (string) $child;
+			}
+		}
+		if ( $text === '' ) {
+			return '';
+		}
+		if ( $is_ital ) {
+			$text = '<em>' . $text . '</em>';
+		}
+		if ( $is_bold ) {
+			$text = '<strong>' . $text . '</strong>';
+		}
+		return $text;
+	}
+	// Transparent wrapper (w:p, w:tc, w:ins, w:smartTag, w:hyperlink's children, ...) — recurse.
+	$text = '';
+	foreach ( $node->children( 'http://schemas.openxmlformats.org/wordprocessingml/2006/main' ) as $child ) {
+		$text .= seobulkkit_docx_node_text( $child, $rels );
+	}
+	return $text;
+}
+
+/**
+ * Extract paragraph text from raw DOCX XML using regex only.
+ * Last-resort fallback for servers with no usable XML extension.
+ * Collapses each <w:hyperlink r:id="X">...</w:hyperlink> into a single
+ * pseudo <w:t> run containing an <a href="..."> so the plain w:t
+ * extraction below still picks the link up inline (same reasoning as
+ * seobulkkit_docx_node_text above, just done as string surgery here
+ * since there's no DOM to walk).
+ */
+function seobulkkit_docx_paragraphs_via_regex( $xml, $rels = array() ) {
+	$paragraphs = array();
+	if ( ! preg_match_all( '/<w:p[\s>].*?<\/w:p>/s', $xml, $p_matches ) ) {
+		return $paragraphs;
+	}
+	foreach ( $p_matches[0] as $p_xml ) {
+		if ( ! empty( $rels ) ) {
+			$p_xml = preg_replace_callback(
+				'/<w:hyperlink\b[^>]*\br:id="(rId\d+)"[^>]*>(.*?)<\/w:hyperlink>/s',
+				static function ( $m ) use ( $rels ) {
+					$rid       = $m[1];
+					$inner_raw = '';
+					if ( preg_match_all( '/<w:t(?:\s[^>]*)?>(.*?)<\/w:t>/s', $m[2], $t ) ) {
+						$inner_raw = implode( '', $t[1] );
+					}
+					$url = isset( $rels[ $rid ] ) ? $rels[ $rid ] : '';
+					if ( $url === '' || trim( $inner_raw ) === '' ) {
+						return '<w:t>' . $inner_raw . '</w:t>';
+					}
+					// Entity-escaped so it survives untouched until the single
+					// html_entity_decode() pass below, which un-escapes it back
+					// into a real <a> tag alongside the rest of the run text.
+					return '<w:t>&lt;a href="' . esc_url( $url ) . '"&gt;' . $inner_raw . '&lt;/a&gt;</w:t>';
+				},
+				$p_xml
+			);
+		}
+		$text = '';
+		if ( preg_match_all( '/<w:t(?:\s[^>]*)?>(.*?)<\/w:t>/s', $p_xml, $t_matches ) ) {
+			foreach ( $t_matches[1] as $frag ) {
+				$text .= html_entity_decode( $frag, ENT_QUOTES | ENT_XML1, 'UTF-8' );
+			}
+		}
+		$text = trim( $text );
+		if ( $text !== '' ) {
+			$paragraphs[] = $text;
+		}
+	}
+	return $paragraphs;
+}
+
+function seobulkkit_docx_to_rows( $path ) {
+	if ( ! class_exists( 'ZipArchive' ) ) {
+		return new WP_Error( 'no_zip', 'The ZipArchive PHP extension is required to read DOCX files. Please upload a CSV or XLSX instead.' );
+	}
+	$zip = new ZipArchive();
+	if ( $zip->open( $path ) !== true ) {
+		return new WP_Error( 'bad_docx', 'Could not open the DOCX file.' );
+	}
+	$xml  = $zip->getFromName( 'word/document.xml' );
+	$rels = seobulkkit_docx_load_rels( $zip );
+	$zip->close();
+	if ( $xml === false ) {
+		return new WP_Error( 'no_doc', 'Could not read word/document.xml from the DOCX file.' );
+	}
+
+	// Strip invalid XML 1.0 characters.
+	$xml = preg_replace( '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $xml );
+
+	// Try XML-based extraction first, wrapped in try/catch so a broken DOM
+	// object never takes down the site — we fall through to regex instead.
+	$paragraphs = array();
+	try {
+		$doc = seobulkkit_docx_load_xml( $xml );
+
+		if ( $doc ) {
+			$doc->registerXPathNamespace( 'w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main' );
+
+			// Path 1: table-based extraction.
+			$rows = array();
+			$trs  = $doc->xpath( '//w:tbl/w:tr' );
+			if ( is_array( $trs ) ) {
+				foreach ( $trs as $tr ) {
+					$row  = array();
+					$tcs  = $tr->xpath( 'w:tc' );
+					if ( ! is_array( $tcs ) ) { $tcs = array(); }
+					foreach ( $tcs as $tc ) {
+						$row[] = trim( seobulkkit_docx_node_text( $tc, $rels ) );
+					}
+					if ( array_filter( $row, static function ( $v ) { return $v !== ''; } ) ) {
+						$rows[] = $row;
+					}
+				}
+			}
+			if ( ! empty( $rows ) ) {
+				return $rows;
+			}
+
+			// Path 2: paragraph extraction via XPath.
+			$ps = $doc->xpath( '//w:p' );
+			if ( is_array( $ps ) ) {
+				foreach ( $ps as $p ) {
+					$text = trim( seobulkkit_docx_node_text( $p, $rels ) );
+					if ( $text !== '' ) {
+						$paragraphs[] = $text;
+					}
+				}
+			}
+		}
+	} catch ( \Throwable $e ) {
+		$paragraphs = array(); // XML path failed — fall through to regex.
+	}
+
+	// Fall back to regex if XPath returned nothing or crashed.
+	if ( empty( $paragraphs ) ) {
+		$paragraphs = seobulkkit_docx_paragraphs_via_regex( $xml, $rels );
+	}
+
+	if ( empty( $paragraphs ) ) {
+		return new WP_Error( 'bad_xml', 'Could not read any text from the DOCX. Please save the file as .docx from Word or Google Docs and try again, or upload a CSV instead.' );
+	}
+
+	$data_rows = array();
+	$cur_url   = '';
+	$cur_find  = '';
+	$cur_rep   = '';
+	$mode      = ''; // 'find' | 'replace' | 'skip'
+
+	$flush = static function () use ( &$data_rows, &$cur_url, &$cur_find, &$cur_rep, &$mode ) {
+		if ( $cur_url !== '' && $cur_find !== '' && $cur_rep !== '' ) {
+			$data_rows[] = array( $cur_url, trim( $cur_find ), trim( $cur_rep ) );
+		}
+		$cur_find = '';
+		$cur_rep  = '';
+		$mode     = '';
+	};
+
+	// Label/value separator, tolerant of every style seen in the wild:
+	// "Label: value", "Label - value", "Label – value" (en dash), "Label: - value"
+	// (colon AND a dash together), or an em dash. Requires at least one colon or
+	// dash character so a label word appearing mid-sentence is never misread.
+	$sep = '(?:\s*[:\x{2013}\x{2014}-])+\s*';
+
+	foreach ( $paragraphs as $para ) {
+		// URL line: "Page URL: https://..." inline, or "Page URL:" alone (URL on next paragraph).
+		if ( preg_match( '/^(?:page\s+)?url' . $sep . '(.*)/iu', $para, $m ) ) {
+			$flush();
+			$url_inline = trim( $m[1] );
+			if ( $url_inline !== '' ) {
+				$cur_url = $url_inline;
+				$mode    = '';
+			} else {
+				$mode = 'url'; // URL follows on the next paragraph
+			}
+			continue;
+		}
+
+		// Bare URL when awaiting the URL after a "Page URL:" label on its own line.
+		if ( $mode === 'url' && preg_match( '/^https?:\/\//i', $para ) ) {
+			$cur_url = trim( $para );
+			$mode    = '';
+			continue;
+		}
+
+		// "Find With:" or "Find:" label — text may start on same line or follow on next paragraph(s).
+		if ( preg_match( '/^find(?:\s+with)?' . $sep . '(.*)/siu', $para, $m ) ) {
+			// Flush a complete pair before starting a new Find block.
+			if ( $cur_find !== '' && $cur_rep !== '' ) {
+				$flush();
+			} elseif ( $cur_find !== '' ) {
+				$cur_find = ''; // discard orphaned Find with no Replace.
+			}
+			$mode     = 'find';
+			$cur_find = trim( $m[1] );
+			continue;
+		}
+
+		// "Replace With:" label.
+		if ( preg_match( '/^replace\s+with' . $sep . '(.*)/siu', $para, $m ) ) {
+			$mode    = 'replace';
+			$cur_rep = trim( $m[1] );
+			continue;
+		}
+
+		// Reviewer / editor note — flush and skip everything until next label.
+		if ( preg_match( '/^(?:reviewer|editor)\s*(?:note)?' . $sep . '/iu', $para ) ) {
+			$flush();
+			$mode = 'skip';
+			continue;
+		}
+
+		// "Modification N" line — flush the previous pair.
+		if ( preg_match( '/^modification\s+\d/i', $para ) ) {
+			$flush();
+			continue;
+		}
+
+		// Continuation: append to whichever buffer is active.
+		if ( $mode === 'find' ) {
+			$cur_find .= ( $cur_find !== '' ? ' ' : '' ) . $para;
+		} elseif ( $mode === 'replace' ) {
+			$cur_rep  .= ( $cur_rep  !== '' ? ' ' : '' ) . $para;
+		}
+		// Lines in 'skip' mode or before any label (section headers, etc.) are ignored.
+	}
+	$flush(); // flush last item.
+
+	return $data_rows;
+}
+
+/* ============================================================
+ * UPLOAD HANDLER
+ * ============================================================ */
+add_action( 'admin_post_seobulkkit_fnr_upload', function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Permission denied.' );
+	}
+	$result = seobulkkit_fnr_handle_upload();
+	$url    = admin_url( 'admin.php?page=bulkseokit-tools&tab=fnr' );
+	if ( $result !== true ) {
+		wp_safe_redirect( $url . '&seobulkkit_error=' . rawurlencode( is_string( $result ) ? $result : 'Upload failed.' ) );
+	} else {
+		wp_safe_redirect( $url . '&seobulkkit_uploaded=1' );
+	}
+	exit;
+} );
+
+function seobulkkit_fnr_handle_upload() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return 'You do not have permission to do this.';
+	}
+	if ( ! isset( $_POST['seobulkkit_fnr_upload_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['seobulkkit_fnr_upload_nonce'] ) ), 'seobulkkit_fnr_upload' ) ) {
+		return 'Security check failed. Please reload and try again.';
+	}
+	if ( empty( $_FILES['seobulkkit_fnr_file']['tmp_name'] ) ) {
+		return 'No file was uploaded.';
+	}
+
+	$name = isset( $_FILES['seobulkkit_fnr_file']['name'] ) ? sanitize_file_name( wp_unslash( $_FILES['seobulkkit_fnr_file']['name'] ) ) : 'import.csv';
+	if ( ! preg_match( '/\.(csv|xlsx|docx)$/i', $name ) ) {
+		return 'Please upload a .csv, .xlsx, or .docx file.';
+	}
+
+	$is_docx = preg_match( '/\.docx$/i', $name );
+	$is_xlsx = preg_match( '/\.xlsx$/i', $name );
+
+	// For DOCX: convert via docx_to_rows, write to CSV, then process as CSV.
+	if ( $is_docx ) {
+		if ( ! function_exists( 'wp_handle_upload' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+		}
+		$sub           = seobulkkit_upload_subdir();
+		$subdir_filter = static function ( $dirs ) use ( $sub ) {
+			$dirs['subdir'] = '/' . $sub;
+			$dirs['path']   = $dirs['basedir'] . '/' . $sub;
+			$dirs['url']    = $dirs['baseurl'] . '/' . $sub;
+			return $dirs;
+		};
+		add_filter( 'upload_dir', $subdir_filter );
+		$type_filter = static function ( $info, $file, $filename ) {
+			if ( preg_match( '/\.docx$/i', (string) $filename ) ) {
+				$info['ext']  = 'docx';
+				$info['type'] = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+			}
+			return $info;
+		};
+		add_filter( 'wp_check_filetype_and_ext', $type_filter, 10, 3 );
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.NonceVerification.Missing
+		$up = wp_handle_upload( $_FILES['seobulkkit_fnr_file'], array(
+			'test_form' => false,
+			'mimes'     => array( 'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ),
+		) );
+		remove_filter( 'upload_dir', $subdir_filter );
+		remove_filter( 'wp_check_filetype_and_ext', $type_filter, 10 );
+		if ( ! is_array( $up ) || ! empty( $up['error'] ) || empty( $up['file'] ) ) {
+			return isset( $up['error'] ) ? $up['error'] : 'Could not save the uploaded file.';
+		}
+		$csv_path = preg_replace( '/\.docx$/i', '.csv', $up['file'] );
+		$rows     = seobulkkit_docx_to_rows( $up['file'] );
+		wp_delete_file( $up['file'] );
+		if ( is_wp_error( $rows ) ) {
+			return $rows->get_error_message();
+		}
+		$fh = fopen( $csv_path, 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		if ( ! $fh ) {
+			return 'Could not write temporary CSV file.';
+		}
+		fwrite( $fh, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+		foreach ( $rows as $row ) {
+			fputcsv( $fh, $row );
+		}
+		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		$dest     = $csv_path;
+		$dest_dir = dirname( $dest );
+	} else {
+		$upload = seobulkkit_handle_csv_upload( 'seobulkkit_fnr_file' ); // handles both csv and xlsx
+		if ( is_wp_error( $upload ) ) {
+			return $upload->get_error_message();
+		}
+		$dest     = $upload['file'];
+		$dest_dir = dirname( $dest );
+
+		// Normalise line endings and strip BOM.
+		$raw = file_get_contents( $dest ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		if ( $raw !== false ) {
+			$raw = preg_replace( '/^\xEF\xBB\xBF/', '', $raw );
+			$raw = str_replace( array( "\r\n", "\r" ), "\n", $raw );
+			file_put_contents( $dest, $raw ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		}
+	}
+
+	// Detect header row and map columns.
+	$total      = 0;
+	$has_header = false;
+	$col_map    = array( 'url' => 0, 'find' => 1, 'replace' => 2, 'old_url' => 3, 'new_url' => 4, 'anchor' => 5, 'case' => 6 );
+
+	$fh = fopen( $dest, 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+	if ( $fh ) {
+		$first = fgetcsv( $fh );
+		if ( $first !== false ) {
+			if ( isset( $first[0] ) ) {
+				$first[0] = preg_replace( '/^\xEF\xBB\xBF/', '', $first[0] );
+			}
+			$cell0 = strtolower( trim( isset( $first[0] ) ? $first[0] : '' ) );
+			if ( strpos( $cell0, 'http' ) !== 0 && strpos( $cell0, '/' ) !== 0 ) {
+				$has_header     = true;
+				$header_matched = false;
+				foreach ( $first as $ci => $cell ) {
+					$h = strtolower( trim( $cell ) );
+					if ( strpos( $h, 'url' ) !== false && strpos( $h, 'old' ) === false && strpos( $h, 'new' ) === false ) {
+						$col_map['url'] = $ci;
+					} elseif ( strpos( $h, 'find' ) !== false || strpos( $h, 'search' ) !== false ) {
+						$col_map['find'] = $ci;
+						$header_matched  = true;
+					} elseif ( strpos( $h, 'replace' ) !== false || strpos( $h, 'new text' ) !== false ) {
+						$col_map['replace'] = $ci;
+						$header_matched     = true;
+					} elseif ( strpos( $h, 'old' ) !== false && strpos( $h, 'url' ) !== false ) {
+						$col_map['old_url'] = $ci;
+						$header_matched     = true;
+					} elseif ( strpos( $h, 'new' ) !== false && strpos( $h, 'url' ) !== false ) {
+						$col_map['new_url'] = $ci;
+						$header_matched     = true;
+					} elseif ( strpos( $h, 'anchor' ) !== false || strpos( $h, 'link text' ) !== false ) {
+						$col_map['anchor'] = $ci;
+						$header_matched    = true;
+					} elseif ( strpos( $h, 'case' ) !== false ) {
+						$col_map['case'] = $ci;
+					}
+				}
+			} else {
+				$total++;
+			}
+		}
+		while ( fgetcsv( $fh ) !== false ) {
+			$total++;
+		}
+		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	if ( $total < 1 ) {
+		wp_delete_file( $dest );
+		return 'The file appears to be empty.';
+	}
+
+	if ( $has_header && empty( $header_matched ) ) {
+		wp_delete_file( $dest );
+		return 'There is nothing to update in Find & Replace — this file has no recognised columns (expected headers like "Find", "Replace With", "Old URL", "New URL"). Please add the correct file or check the sample file.';
+	}
+
+	$batch  = isset( $_POST['seobulkkit_fnr_batch'] ) ? max( 1, (int) $_POST['seobulkkit_fnr_batch'] ) : SEOBULKKIT_FNR_DEFAULT_BATCH;
+	$report = trailingslashit( $dest_dir ) . 'fnr-report-' . time() . '.csv';
+	$rh     = fopen( $report, 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+	if ( $rh ) {
+		fwrite( $rh, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+		fputcsv( $rh, array( 'URL', 'Post Title', 'Post ID', 'Find / Old URL', 'Replace With / New URL', 'Content Changes', 'Elementor Changes', 'Edit Link', 'Status' ) );
+		fclose( $rh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	update_option( SEOBULKKIT_FNR_OPTION_KEY, array(
+		'file'       => $dest,
+		'report'     => $report,
+		'has_header' => $has_header,
+		'col_map'    => $col_map,
+		'total'      => $total,
+		'offset'     => 0,
+		'updated'    => 0,
+		'skipped'    => 0,
+		'not_found'  => array(),
+		'batch'      => $batch,
+		'started'    => time(),
+		'done'       => false,
+	), false );
+
+	return true;
+}
+
+/* ============================================================
+ * LINK-TOLERANT FIND MATCHING
+ * A Find value may contain <a href="URL">text</a> fragments (from the
+ * DOCX hyperlink importer, or hand-written). Matching that literally
+ * against live markup is brittle — the real tag may carry extra
+ * attributes (target, rel, class...) or a different attribute order,
+ * or (inside Elementor's JSON blob) have its quotes/slashes escaped.
+ * These helpers build a regex that matches by href + visible text only,
+ * tolerant of both variations, while plain surrounding text still
+ * matches literally.
+ * ============================================================ */
+function seobulkkit_fnr_tolerant_quote( $str ) {
+	$q = preg_quote( $str, '#' );
+	// Also tolerate a JSON-escaped form (Elementor's _elementor_data is a
+	// JSON string: " becomes \" and / optionally becomes \/) by allowing
+	// an optional literal backslash before every quote and slash.
+	$q = str_replace( '"', '\?"', $q );
+	$q = str_replace( '/', '\?/', $q );
+	return $q;
+}
+
+function seobulkkit_fnr_build_find_pattern( $find ) {
+	$pattern  = '';
+	$has_link = false;
+	$last     = 0;
+	if ( preg_match_all( '/<a\b[^>]*href=(["\'])(.*?)\1[^>]*>(.*?)<\/a>/is', $find, $m, PREG_OFFSET_CAPTURE ) ) {
+		foreach ( $m[0] as $i => $whole ) {
+			$start = $whole[1];
+			$plain = substr( $find, $last, $start - $last );
+			if ( $plain !== '' ) {
+				$pattern .= seobulkkit_fnr_tolerant_quote( $plain );
+			}
+			$href = $m[2][ $i ][0];
+			$text = $m[3][ $i ][0];
+			$pattern .= '<a\b[^>]*href=' . seobulkkit_fnr_tolerant_quote( '"' ) . seobulkkit_fnr_tolerant_quote( $href ) . seobulkkit_fnr_tolerant_quote( '"' )
+				. '[^>]*>' . seobulkkit_fnr_tolerant_quote( $text ) . seobulkkit_fnr_tolerant_quote( '</a>' );
+			$has_link = true;
+			$last      = $start + strlen( $whole[0] );
+		}
+	}
+	$plain = substr( $find, $last );
+	if ( $plain !== '' ) {
+		$pattern .= seobulkkit_fnr_tolerant_quote( $plain );
+	}
+
+	// Bold/italic preservation: if Find carries NO explicit <strong>/<b>/<em>/<i>
+	// markup (i.e. the suggestion doc didn't say anything about formatting —
+	// the common case), tolerate the live content already wrapping the whole
+	// match in a single such pair, WITHOUT requiring it, and capture which
+	// tag (if any) was actually there. seobulkkit_fnr_replace() then re-wraps
+	// the replacement in that same captured tag — so formatting the doc
+	// never mentioned is left exactly as it was on the page. If Find DOES
+	// carry explicit formatting (e.g. the doc shows the phrase bold) that's
+	// instead matched literally like any other text, so a Replace value with
+	// different (or no) formatting is a deliberate, honored instruction to
+	// change it.
+	$preserve_format = ! preg_match( '/<(strong|b|em|i)\b/i', $find );
+	if ( $preserve_format ) {
+		$pattern = '(?:<(strong|b|em|i)>)?' . $pattern . '(?:<\/\1>)?';
+	}
+
+	return array( $pattern, $has_link, $preserve_format );
+}
+
+/**
+ * Replace $find with $replace inside $haystack. When $find contains an
+ * <a href="..."> fragment, matches it tolerantly (see seobulkkit_fnr_build_find_pattern).
+ * When $find carries no explicit bold/italic markup, an existing
+ * <strong>/<b>/<em>/<i> wrapper on the live match (if any) is preserved
+ * around $replace. Otherwise falls back to a plain str_replace/str_ireplace
+ * using $plain_find (or $find itself if not given) — callers matching
+ * against Elementor's JSON-encoded data pass a JSON-escaped $plain_find so
+ * that path behaves exactly as it did before any of this tolerant matching
+ * existed.
+ */
+function seobulkkit_fnr_replace( $find, $replace, $haystack, $case_sensitive, &$count, $plain_find = null ) {
+	list( $pattern, $has_link, $preserve_format ) = seobulkkit_fnr_build_find_pattern( $find );
+	if ( ! $has_link && ! $preserve_format ) {
+		$needle = ( $plain_find === null ) ? $find : $plain_find;
+		return $case_sensitive
+			? str_replace( $needle, $replace, $haystack, $count )
+			: str_ireplace( $needle, $replace, $haystack, $count );
+	}
+	$count              = 0;
+	$flags              = 's' . ( $case_sensitive ? '' : 'i' );
+	$replace_has_format = (bool) preg_match( '/<(strong|b|em|i)\b/i', $replace );
+	$result             = @preg_replace_callback(
+		'#' . $pattern . '#' . $flags,
+		function ( $m ) use ( $replace, &$count, $preserve_format, $replace_has_format ) {
+			$count++;
+			if ( $preserve_format && ! $replace_has_format && ! empty( $m[1] ) ) {
+				return '<' . $m[1] . '>' . $replace . '</' . $m[1] . '>';
+			}
+			return $replace;
+		},
+		$haystack
+	);
+	return ( $result === null ) ? $haystack : $result;
+}
+
+/* ============================================================
+ * AJAX: PROCESS ONE BATCH
+ * ============================================================ */
+add_action( 'wp_ajax_' . SEOBULKKIT_FNR_AJAX_ACTION, function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_send_json_error( 'permission' );
+	}
+	check_ajax_referer( 'seobulkkit_fnr_batch', 'nonce' );
+
+	$job = get_option( SEOBULKKIT_FNR_OPTION_KEY );
+	if ( ! $job || empty( $job['file'] ) || ! file_exists( $job['file'] ) ) {
+		wp_send_json_error( 'no-job' );
+	}
+	if ( ! empty( $job['done'] ) ) {
+		wp_send_json_success( seobulkkit_fnr_progress_payload( $job ) );
+	}
+
+	$batch_size  = max( 1, (int) $job['batch'] );
+	$start_index = (int) $job['offset'];
+	$col         = $job['col_map'];
+
+	$fh = fopen( $job['file'], 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+	if ( ! $fh ) {
+		wp_send_json_error( 'open-fail' );
+	}
+	if ( ! empty( $job['has_header'] ) ) {
+		fgetcsv( $fh );
+	}
+	$row_index = 0;
+	while ( $row_index < $start_index && fgetcsv( $fh ) !== false ) {
+		$row_index++;
+	}
+
+	$rh = ! empty( $job['report'] ) ? fopen( $job['report'], 'a' ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+
+	$batch_log = array(); // per-row log for this batch, sent back to the browser for the live console.
+
+	while ( $row_index < $start_index + $batch_size && ( $row = fgetcsv( $fh ) ) !== false ) {
+		$row_index++;
+
+		$url        = trim( isset( $row[ $col['url'] ] )     ? $row[ $col['url'] ]     : '' );
+		$find       = isset( $row[ $col['find'] ] )          ? $row[ $col['find'] ]     : '';
+		$replace    = isset( $row[ $col['replace'] ] )       ? $row[ $col['replace'] ]  : '';
+		$old_url    = trim( isset( $row[ $col['old_url'] ] ) ? $row[ $col['old_url'] ]  : '' );
+		$new_url    = trim( isset( $row[ $col['new_url'] ] ) ? $row[ $col['new_url'] ]  : '' );
+		$anchor     = isset( $row[ $col['anchor'] ] )        ? trim( $row[ $col['anchor'] ] ) : '';
+		$case_raw   = strtolower( trim( isset( $row[ $col['case'] ] ) ? $row[ $col['case'] ] : '' ) );
+		$case_sens  = in_array( $case_raw, array( 'yes', '1', 'true' ), true );
+
+		$link_mode  = ( $old_url !== '' && $new_url !== '' );
+
+		if ( $url === '' ) {
+			$job['skipped']++;
+			if ( $rh ) {
+				fputcsv( $rh, array( $url, '-', '-', '-', '-', 0, 0, '-', 'Skipped: empty URL' ) );
+			}
+			$batch_log[] = array( 'url' => '(blank)', 'status' => 'skipped', 'msg' => 'Skipped: empty URL' );
+			continue;
+		}
+
+		if ( ! $link_mode && $find === '' ) {
+			$job['skipped']++;
+			if ( $rh ) {
+				fputcsv( $rh, array( $url, '-', '-', '-', '-', 0, 0, '-', 'Skipped: Find Text and Old URL both empty' ) );
+			}
+			$batch_log[] = array( 'url' => $url, 'status' => 'skipped', 'msg' => 'Find Text and Old URL both empty' );
+			continue;
+		}
+
+		$obj = seobulkkit_meta_resolve_url( $url );
+		if ( ! $obj || $obj['type'] !== 'post' ) {
+			$job['not_found'][] = $url;
+			if ( $rh ) {
+				fputcsv( $rh, array( $url, '-', '-', $link_mode ? $old_url : $find, $link_mode ? $new_url : $replace, 0, 0, '-', 'Not matched: URL could not be resolved to a post' ) );
+			}
+			$batch_log[] = array( 'url' => $url, 'status' => 'not_found', 'msg' => 'URL could not be resolved to a post' );
+			continue;
+		}
+
+		$post_id    = $obj['id'];
+		$post       = get_post( $post_id );
+		$post_title = seobulkkit_csv_title( get_the_title( $post_id ) );
+		$edit_link  = admin_url( 'post.php?post=' . $post_id . '&action=edit' );
+		$content    = $post ? $post->post_content : '';
+
+		$content_changes   = 0;
+		$elementor_changes = 0;
+
+		if ( $link_mode ) {
+			// Anchor-link mode: replace href="old_url" and optionally anchor text.
+			$escaped_old = preg_quote( $old_url, '/' );
+			$flags       = 'i'; // always case-insensitive for URLs
+
+			// Replace href attribute.
+			$new_content = preg_replace_callback(
+				'/href=["\']' . $escaped_old . '["\']/',
+				function ( $m ) use ( $new_url ) {
+					return 'href="' . esc_url( $new_url ) . '"';
+				},
+				$content,
+				-1,
+				$content_changes
+			);
+
+			// If anchor text provided, also replace the visible text of matched links.
+			if ( $anchor !== '' && $content_changes > 0 ) {
+				$escaped_new_url = preg_quote( $new_url, '/' );
+				$new_content     = preg_replace(
+					'/(<a\b[^>]*href=["\']' . $escaped_new_url . '["\'][^>]*>)[\s\S]*?(<\/a>)/i',
+					'$1' . $anchor . '$2',
+					$new_content
+				);
+			}
+
+			// Elementor: raw JSON string replacement for href.
+			$el_raw = get_post_meta( $post_id, '_elementor_data', true );
+			if ( $el_raw ) {
+				$escaped_old_json  = addslashes( $old_url );
+				$escaped_new_json  = addslashes( $new_url );
+				$new_el            = str_replace( $escaped_old_json, $escaped_new_json, $el_raw, $elementor_changes );
+				// Also handle forward-slash escaped variants in JSON.
+				$slash_old = str_replace( '/', '\/', $old_url );
+				$slash_new = str_replace( '/', '\/', $new_url );
+				$extra     = 0;
+				$new_el    = str_replace( $slash_old, $slash_new, $new_el, $extra );
+				$elementor_changes += $extra;
+				if ( $elementor_changes > 0 ) {
+					update_post_meta( $post_id, '_elementor_data', wp_slash( $new_el ) );
+					update_post_meta( $post_id, '_elementor_css', '' );
+				}
+			}
+		} else {
+			// Text find & replace mode. When $find contains an <a href="...">
+			// fragment (from the DOCX hyperlink importer), this matches it
+			// tolerantly by href + text instead of requiring an exact literal
+			// HTML match — see seobulkkit_fnr_replace() above.
+			//
+			// str_replace()'s $count counts MATCHES, not actual changes — if
+			// Find and Replace are identical text (a common no-op row in
+			// interlinking docs whose only real difference was a hyperlink
+			// that didn't survive import), every match still gets counted,
+			// even though nothing was actually written anywhere. $found_any
+			// remembers whether anything matched at all (for the status
+			// message below) before the counts are corrected to only include
+			// matches that actually changed the stored value.
+			$new_content = seobulkkit_fnr_replace( $find, $replace, $content, $case_sens, $content_changes );
+			$found_any   = ( $content_changes > 0 );
+			if ( $content_changes > 0 && $new_content === $content ) {
+				$content_changes = 0; // matched, but Find/Replace produced no real change
+			}
+
+			// Elementor: raw JSON string replacement.
+			$el_raw = get_post_meta( $post_id, '_elementor_data', true );
+			if ( $el_raw ) {
+				// JSON-encode find/replace so the no-link fallback matches how
+				// Elementor stores plain text (unchanged from before); the
+				// tolerant pattern used for the has-link case matches either
+				// raw or JSON-escaped quotes/slashes regardless.
+				$find_json    = substr( wp_json_encode( $find ), 1, -1 );
+				$replace_json = substr( wp_json_encode( $replace ), 1, -1 );
+				$new_el       = seobulkkit_fnr_replace( $find, $replace_json, $el_raw, $case_sens, $elementor_changes, $find_json );
+				$found_any    = $found_any || ( $elementor_changes > 0 );
+				if ( $elementor_changes > 0 && $new_el !== $el_raw ) {
+					update_post_meta( $post_id, '_elementor_data', wp_slash( $new_el ) );
+					update_post_meta( $post_id, '_elementor_css', '' );
+				} else {
+					$elementor_changes = 0; // matched, but produced no real change
+				}
+			}
+		}
+
+		if ( $content_changes > 0 && $new_content !== $content ) {
+			wp_update_post( array( 'ID' => $post_id, 'post_content' => $new_content ) );
+		}
+
+		$total_changes = $content_changes + $elementor_changes;
+		if ( $total_changes > 0 ) {
+			$job['updated']++;
+			$status = 'Updated: ' . $content_changes . ' in content, ' . $elementor_changes . ' in Elementor';
+		} elseif ( ! $link_mode && ! empty( $found_any ) ) {
+			$job['skipped']++;
+			$status = 'No changes: Find and Replace produce identical text — nothing to update';
+		} else {
+			$job['skipped']++;
+			$status = 'No changes: text not found in content or Elementor data';
+		}
+
+		if ( $rh ) {
+			fputcsv( $rh, array(
+				$url,
+				$post_title,
+				$post_id,
+				$link_mode ? $old_url : $find,
+				$link_mode ? $new_url : $replace,
+				$content_changes,
+				$elementor_changes,
+				$edit_link,
+				$status,
+			) );
+		}
+
+		if ( $total_changes > 0 ) {
+			$what = $link_mode
+				? ( seobulkkit_console_snip( $old_url, 40 ) . ' → ' . seobulkkit_console_snip( $new_url, 40 ) )
+				: ( seobulkkit_console_snip( $find, 40 ) . ' → ' . seobulkkit_console_snip( $replace, 40 ) );
+			$status .= ' | ' . $what;
+		}
+		$batch_log[] = array(
+			'url'    => $url,
+			'title'  => $post_title ? $post_title : ( '#' . $post_id ),
+			'status' => $total_changes > 0 ? 'updated' : 'skipped',
+			'msg'    => $status,
+			'edit'   => $edit_link,
+		);
+	}
+
+	if ( $rh ) {
+		fclose( $rh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+	fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+
+	$job['offset'] = $row_index;
+	if ( $row_index >= (int) $job['total'] ) {
+		$job['done'] = true;
+		seobulkkit_clear_page_caches();
+	}
+	update_option( SEOBULKKIT_FNR_OPTION_KEY, $job, false );
+
+	$payload         = seobulkkit_fnr_progress_payload( $job );
+	$payload['rows'] = $batch_log;
+	wp_send_json_success( $payload );
+} );
+
+/* ============================================================
+ * DOWNLOAD REPORT
+ * ============================================================ */
+add_action( 'admin_post_seobulkkit_fnr_download_report', function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Permission denied.' );
+	}
+	check_admin_referer( 'seobulkkit_fnr_download' );
+	$job = get_option( SEOBULKKIT_FNR_OPTION_KEY );
+	if ( empty( $job['report'] ) || ! file_exists( $job['report'] ) ) {
+		wp_die( 'Report not found.' );
+	}
+	while ( ob_get_level() ) {
+		ob_end_clean();
+	}
+	nocache_headers();
+	header( 'Content-Type: text/csv; charset=utf-8' );
+	$_domain = wp_parse_url( home_url(), PHP_URL_HOST );
+	header( 'Content-Disposition: attachment; filename="' . $_domain . '-FNR_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
+	$_csv_data = rtrim( file_get_contents( $job['report'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+	header( 'Content-Length: ' . strlen( $_csv_data ) );
+	echo $_csv_data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	exit;
+} );
+
+function seobulkkit_fnr_progress_payload( $job ) {
+	$total = max( 1, (int) $job['total'] );
+	return array(
+		'total'     => (int) $job['total'],
+		'offset'    => (int) $job['offset'],
+		'updated'   => (int) $job['updated'],
+		'skipped'   => (int) $job['skipped'],
+		'not_found' => count( (array) $job['not_found'] ),
+		'percent'   => min( 100, round( ( (int) $job['offset'] / $total ) * 100 ) ),
+		'done'      => ! empty( $job['done'] ),
+	);
+}
+
+add_action( 'admin_post_seobulkkit_fnr_clear', function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Permission denied.' );
+	}
+	check_admin_referer( 'seobulkkit_fnr_clear' );
+	seobulkkit_fnr_clear_job();
+	wp_safe_redirect( admin_url( 'admin.php?page=bulkseokit-tools&tab=fnr' ) );
+	exit;
+} );
+
+function seobulkkit_fnr_clear_job() {
+	$job = get_option( SEOBULKKIT_FNR_OPTION_KEY );
+	if ( ! empty( $job['file'] ) && file_exists( $job['file'] ) ) {
+		wp_delete_file( $job['file'] );
+	}
+	if ( ! empty( $job['report'] ) && file_exists( $job['report'] ) ) {
+		wp_delete_file( $job['report'] );
+	}
+	delete_option( SEOBULKKIT_FNR_OPTION_KEY );
+}
+
+/* ============================================================
+ * RENDER FUNCTION
+ * ============================================================ */
+function seobulkkit_fnr_render_admin_page() {
+	$job         = get_option( SEOBULKKIT_FNR_OPTION_KEY );
+	$has_job     = ! empty( $job['file'] ) && file_exists( $job['file'] );
+	$batch_nonce = wp_create_nonce( 'seobulkkit_fnr_batch' );
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- value is an error code set by our own redirect after nonce-verified form processing.
+	$error       = isset( $_GET['seobulkkit_error'] ) ? sanitize_text_field( wp_unslash( $_GET['seobulkkit_error'] ) ) : '';
+	?>
+	<?php if ( $error ) : ?>
+		<div class="notice notice-error"><p><?php echo esc_html( $error ); ?></p></div>
+	<?php endif; ?>
+
+	<?php if ( ! $has_job ) : ?>
+	<form method="post" enctype="multipart/form-data" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+		<input type="hidden" name="action" value="seobulkkit_fnr_upload">
+		<?php wp_nonce_field( 'seobulkkit_fnr_upload', 'seobulkkit_fnr_upload_nonce' ); ?>
+		<table class="form-table" style="max-width:640px;">
+			<tr>
+				<th><label for="seobulkkit_fnr_file">CSV / XLSX / DOCX file</label></th>
+				<td><input type="file" name="seobulkkit_fnr_file" id="seobulkkit_fnr_file" accept=".csv,.xlsx,.docx" required></td>
+			</tr>
+			<tr>
+				<th><label for="seobulkkit_fnr_batch">Rows per batch</label></th>
+				<td>
+					<input type="number" name="seobulkkit_fnr_batch" id="seobulkkit_fnr_batch" value="<?php echo esc_attr( SEOBULKKIT_FNR_DEFAULT_BATCH ); ?>" min="1" max="50" style="width:70px;">
+					<p class="description">Lower values reduce server load on large sites.</p>
+				</td>
+			</tr>
+		</table>
+		<p><input type="submit" class="button button-primary" value="Upload &amp; Prepare"></p>
+		<p style="color:#666;font-size:13px;">
+			Columns: <strong>URL, Find Text, Replace With</strong> (text mode) &mdash; or &mdash;
+			<strong>URL, Old URL, New URL, Anchor Text</strong> (link mode).<br>
+			Both modes can exist in the same file. A header row is auto-detected. Accepts CSV, XLSX, or DOCX (first table in the document).
+		</p>
+	</form>
+	<?php else : ?>
+
+	<div style="max-width:640px;">
+		<?php if ( empty( $job['done'] ) ) : ?>
+		<p>
+			<strong><?php echo esc_html( (int) $job['total'] ); ?> rows</strong> ready.
+			<?php echo esc_html( (int) $job['updated'] ); ?> updated &bull;
+			<?php echo esc_html( (int) $job['skipped'] ); ?> skipped.
+		</p>
+		<p>
+			<button id="seobulkkit-fnr-step"  class="button button-secondary">Process One Batch</button>
+			<button id="seobulkkit-fnr-auto"  class="button button-primary">Auto-Run</button>
+			<button id="seobulkkit-fnr-pause" class="button" style="display:none;">Pause</button>
+			<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_fnr_download_report' ), 'seobulkkit_fnr_download' ) ); ?>" class="button">Download report (CSV)</a>
+		</p>
+		<p style="color:#888;font-size:12px;">The report shows each URL, what was found, what it was replaced with, how many occurrences changed in content vs Elementor, and the post edit link.</p>
+		<div id="seobulkkit-fnr-bar-wrap" style="background:#e0e0e0;border-radius:4px;height:18px;max-width:460px;margin:8px 0;">
+			<div id="seobulkkit-fnr-bar" style="background:#2271b1;height:18px;border-radius:4px;width:0%;transition:width .3s;"></div>
+		</div>
+		<p id="seobulkkit-fnr-status" style="font-weight:600;color:#2271b1;"></p>
+		<?php seobulkkit_print_console_block( 'fnr' ); ?>
+		<?php else : ?>
+		<div style="background:#edfaef;border:1px solid #46b450;padding:14px 18px;border-radius:4px;">
+			<h3 style="margin-top:0;">Complete</h3>
+			<p><?php echo esc_html( (int) $job['updated'] ); ?> pages updated &bull; <?php echo esc_html( (int) $job['skipped'] ); ?> skipped &bull; <?php echo esc_html( count( (array) $job['not_found'] ) ); ?> not matched.</p>
+			<p>
+				<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_fnr_download_report' ), 'seobulkkit_fnr_download' ) ); ?>" class="button button-primary">Download report (CSV)</a>
+			</p>
+		</div>
+		<?php endif; ?>
+
+		<p style="margin-top:18px;">
+			<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_fnr_clear' ), 'seobulkkit_fnr_clear' ) ); ?>"
+			   class="button button-secondary"
+			   onclick="return confirm('Clear the current job and start fresh?');">Clear &amp; start over</a>
+		</p>
+	</div>
+
+	<?php
+	wp_register_script( 'seobulkkit-fnr-batch', false, array(), SEOBULKKIT_VERSION, true );
+	wp_enqueue_script( 'seobulkkit-fnr-batch' );
+	wp_localize_script( 'seobulkkit-fnr-batch', 'seobulkkitFNRData', array(
+		'nonce'   => $batch_nonce,
+		'action'  => SEOBULKKIT_FNR_AJAX_ACTION,
+		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+	) );
+	$seobulkkit_fnr_inline_js = <<<'JS'
+	(function(){
+		var nonce   = seobulkkitFNRData.nonce;
+		var action  = seobulkkitFNRData.action;
+		var ajaxurl = seobulkkitFNRData.ajaxUrl;
+		var running = false;
+		var con     = seobulkkitConsole( 'seobulkkit-fnr-console', 'seobulkkit-fnr-elapsed' );
+
+		function update( data ) {
+			document.getElementById('seobulkkit-fnr-bar').style.width = data.percent + '%';
+			document.getElementById('seobulkkit-fnr-status').textContent =
+				data.percent + '% — ' + data.updated + ' updated, ' + data.skipped + ' skipped, ' + data.not_found + ' not matched';
+			con.log( data.rows );
+			if ( data.done ) {
+				con.done( 'Done. Reloading…' );
+				running = false;
+				setTimeout( function(){ location.reload(); }, 900 );
+			}
+		}
+
+		function runBatch() {
+			if ( running ) return;
+			running = true;
+			document.getElementById('seobulkkit-fnr-pause').style.display = '';
+			document.getElementById('seobulkkit-fnr-auto').style.display  = 'none';
+			var fd = new FormData();
+			fd.append( 'action', action );
+			fd.append( 'nonce',  nonce );
+			fetch( ajaxurl, { method: 'POST', body: fd, credentials: 'same-origin' } )
+				.then( function(r){ return r.json(); } )
+				.then( function(r){
+					running = false;
+					if ( r.success ) {
+						update( r.data );
+						if ( !r.data.done && document.getElementById('seobulkkit-fnr-auto').style.display === 'none' ) {
+							runBatch();
+						}
+					}
+				} )
+				.catch( function(){ running = false; } );
+		}
+
+		document.getElementById('seobulkkit-fnr-step').addEventListener('click', function(){
+			running = false;
+			document.getElementById('seobulkkit-fnr-auto').style.display  = '';
+			document.getElementById('seobulkkit-fnr-pause').style.display = 'none';
+			runBatch();
+		});
+		document.getElementById('seobulkkit-fnr-auto').addEventListener('click', runBatch);
+		document.getElementById('seobulkkit-fnr-pause').addEventListener('click', function(){
+			running = false;
+			document.getElementById('seobulkkit-fnr-auto').style.display  = '';
+			document.getElementById('seobulkkit-fnr-pause').style.display = 'none';
+		});
+	}());
+JS;
+	wp_add_inline_script( 'seobulkkit-fnr-batch', $seobulkkit_fnr_inline_js );
+	?>
+	<?php endif;
+}
+
+/* ===================== TAB: CANONICAL ===================== */
+
+define( 'SEOBULKKIT_CANONICAL_OPTION_KEY',   'seobulkkit_canonical_job' );
+define( 'SEOBULKKIT_CANONICAL_AJAX_ACTION',  'seobulkkit_canonical_process_batch' );
+define( 'SEOBULKKIT_CANONICAL_DEFAULT_BATCH', 10 );
+
+function seobulkkit_canonical_handle_upload() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return 'You do not have permission to do this.';
+	}
+	if ( ! isset( $_POST['seobulkkit_canonical_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['seobulkkit_canonical_nonce'] ) ), 'seobulkkit_canonical_upload' ) ) {
+		return 'Security check failed. Please reload and try again.';
+	}
+	if ( empty( $_FILES['seobulkkit_canonical_csv']['tmp_name'] ) ) {
+		return 'No file was uploaded.';
+	}
+	$name = isset( $_FILES['seobulkkit_canonical_csv']['name'] ) ? sanitize_file_name( wp_unslash( $_FILES['seobulkkit_canonical_csv']['name'] ) ) : 'canonical.csv';
+	if ( ! preg_match( '/\.(csv|xlsx)$/i', $name ) ) {
+		return 'Please upload a .csv or .xlsx file.';
+	}
+	$upload = seobulkkit_handle_csv_upload( 'seobulkkit_canonical_csv' );
+	if ( is_wp_error( $upload ) ) {
+		return $upload->get_error_message();
+	}
+	$dest     = $upload['file'];
+	$dest_dir = dirname( $dest );
+
+	$raw = file_get_contents( $dest ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+	if ( $raw !== false ) {
+		$raw = preg_replace( '/^\xEF\xBB\xBF/', '', $raw );
+		$raw = str_replace( array( "\r\n", "\r" ), "\n", $raw );
+		file_put_contents( $dest, $raw ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+	}
+
+	$total      = 0;
+	$has_header = false;
+	$col_url    = 0;
+	$col_canon  = 1;
+	$header_row = array();
+
+	if ( ( $fh = fopen( $dest, 'r' ) ) !== false ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		$first = fgetcsv( $fh );
+		if ( $first !== false ) {
+			if ( isset( $first[0] ) ) {
+				$first[0] = preg_replace( '/^\xEF\xBB\xBF/', '', $first[0] );
+			}
+			$cell0 = strtolower( trim( isset( $first[0] ) ? $first[0] : '' ) );
+			if ( strpos( $cell0, 'http' ) !== 0 && strpos( $cell0, '/' ) !== 0 ) {
+				$has_header = true;
+				$header_row = $first;
+				foreach ( $first as $ci => $cell ) {
+					$h = strtolower( trim( $cell ) );
+					if ( strpos( $h, 'canonical' ) !== false || ( strpos( $h, 'canon' ) !== false ) ) {
+						$col_canon = $ci;
+					} elseif ( $ci > 0 && ( strpos( $h, 'url' ) !== false || strpos( $h, 'address' ) !== false ) ) {
+						$col_url = $ci;
+					}
+				}
+			} else {
+				$total++;
+			}
+		}
+		while ( fgetcsv( $fh ) !== false ) {
+			$total++;
+		}
+		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	if ( $total < 1 ) {
+		wp_delete_file( $dest );
+		return 'The CSV appears to be empty.';
+	}
+
+	if ( $has_header && $header_row ) {
+		$found = false;
+		foreach ( $header_row as $cell ) {
+			if ( strpos( strtolower( trim( $cell ) ), 'canon' ) !== false ) {
+				$found = true;
+				break;
+			}
+		}
+		if ( ! $found ) {
+			wp_delete_file( $dest );
+			return 'There is nothing to update in Canonical — this file has no "Canonical URL" column. Please add the correct file or check the sample file.';
+		}
+	}
+
+	$batch  = isset( $_POST['seobulkkit_canonical_batch'] ) ? max( 1, (int) $_POST['seobulkkit_canonical_batch'] ) : SEOBULKKIT_CANONICAL_DEFAULT_BATCH;
+	$report = trailingslashit( $dest_dir ) . 'canonical-report-' . time() . '.csv';
+	if ( ( $rh = fopen( $report, 'w' ) ) !== false ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		fwrite( $rh, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+		fputcsv( $rh, array( 'URL', 'Post ID', 'Post Title', 'Old Canonical', 'New Canonical', 'Plugin Updated', 'Edit Link', 'Status' ) );
+		fclose( $rh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	update_option( SEOBULKKIT_CANONICAL_OPTION_KEY, array(
+		'file'       => $dest,
+		'report'     => $report,
+		'has_header' => $has_header,
+		'col_url'    => $col_url,
+		'col_canon'  => $col_canon,
+		'total'      => $total,
+		'offset'     => 0,
+		'updated'    => 0,
+		'skipped'    => 0,
+		'batch'      => $batch,
+		'not_found'  => array(),
+		'started'    => time(),
+		'done'       => false,
+	), false );
+
+	return true;
+}
+
+add_action( 'wp_ajax_' . SEOBULKKIT_CANONICAL_AJAX_ACTION, function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_send_json_error( 'permission' );
+	}
+	check_ajax_referer( 'seobulkkit_canonical_batch', 'nonce' );
+
+	$job = get_option( SEOBULKKIT_CANONICAL_OPTION_KEY );
+	if ( ! $job || empty( $job['file'] ) || ! file_exists( $job['file'] ) ) {
+		wp_send_json_error( 'no-job' );
+	}
+	if ( ! empty( $job['done'] ) ) {
+		wp_send_json_success( seobulkkit_canonical_progress_payload( $job ) );
+	}
+
+	$batch_size  = max( 1, (int) $job['batch'] );
+	$start_index = (int) $job['offset'];
+	$col_url     = isset( $job['col_url'] )   ? (int) $job['col_url']   : 0;
+	$col_canon   = isset( $job['col_canon'] )  ? (int) $job['col_canon'] : 1;
+
+	$fh = fopen( $job['file'], 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+	if ( ! $fh ) { wp_send_json_error( 'open-fail' ); }
+	if ( ! empty( $job['has_header'] ) ) { fgetcsv( $fh ); }
+
+	$row_index = 0;
+	while ( $row_index < $start_index && fgetcsv( $fh ) !== false ) { $row_index++; }
+
+	$processed = 0;
+	$rh        = ! empty( $job['report'] ) ? fopen( $job['report'], 'a' ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+	$batch_log = array(); // per-row log for this batch, sent back to the browser for the live console.
+
+	// Detect which SEO plugin is active for canonical writing.
+	$seo_plugin = '';
+	if ( defined( 'WPSEO_VERSION' ) ) {
+		$seo_plugin = 'yoast';
+	} elseif ( defined( 'RANK_MATH_VERSION' ) ) {
+		$seo_plugin = 'rankmath';
+	} elseif ( defined( 'AIOSEO_VERSION' ) ) {
+		$seo_plugin = 'aioseo';
+	} elseif ( defined( 'SEOPRESS_VERSION' ) ) {
+		$seo_plugin = 'seopress';
+	}
+
+	while ( $processed < $batch_size && ( $row = fgetcsv( $fh ) ) !== false ) {
+		$row_index++;
+		$processed++;
+
+		$url   = isset( $row[ $col_url ] )   ? trim( $row[ $col_url ] )   : '';
+		$canon = isset( $row[ $col_canon ] )  ? trim( $row[ $col_canon ] ) : '';
+
+		if ( $url === '' ) {
+			$job['skipped']++;
+			if ( $rh ) { fputcsv( $rh, array( $url, '-', '-', '-', $canon, '-', '-', 'Skipped: empty URL' ) ); }
+			$batch_log[] = array( 'url' => '(blank)', 'status' => 'skipped', 'msg' => 'Empty URL' );
+			continue;
+		}
+
+		$obj = seobulkkit_meta_resolve_url( $url );
+		if ( ! $obj || $obj['type'] !== 'post' ) {
+			$job['not_found'][] = $url;
+			if ( $rh ) { fputcsv( $rh, array( $url, '-', '-', '-', $canon, '-', '-', 'Not matched: URL could not be resolved to a post' ) ); }
+			$batch_log[] = array( 'url' => $url, 'status' => 'not_found', 'msg' => 'URL could not be resolved to a post' );
+			continue;
+		}
+
+		$post_id    = $obj['id'];
+		$post_title = seobulkkit_csv_title( get_the_title( $post_id ) );
+		$edit_link  = admin_url( 'post.php?post=' . $post_id . '&action=edit' );
+
+		// Read old canonical.
+		$old_canon = '';
+		if ( $seo_plugin === 'yoast' ) {
+			$old_canon = (string) get_post_meta( $post_id, '_yoast_wpseo_canonical', true );
+		} elseif ( $seo_plugin === 'rankmath' ) {
+			$old_canon = (string) get_post_meta( $post_id, 'rank_math_canonical_url', true );
+		} elseif ( $seo_plugin === 'aioseo' ) {
+			$old_canon = (string) get_post_meta( $post_id, '_aioseo_canonical_url', true );
+		} elseif ( $seo_plugin === 'seopress' ) {
+			$old_canon = (string) get_post_meta( $post_id, '_seopress_robots_canonical', true );
+		}
+
+		// Write new canonical.
+		if ( $canon === '' ) {
+			// Blank = clear existing canonical.
+			if ( $seo_plugin === 'yoast' )    { delete_post_meta( $post_id, '_yoast_wpseo_canonical' ); }
+			elseif ( $seo_plugin === 'rankmath' ) { delete_post_meta( $post_id, 'rank_math_canonical_url' ); }
+			elseif ( $seo_plugin === 'aioseo' )   { delete_post_meta( $post_id, '_aioseo_canonical_url' ); }
+			elseif ( $seo_plugin === 'seopress' ) { delete_post_meta( $post_id, '_seopress_robots_canonical' ); }
+			$status = $seo_plugin ? 'Cleared' : 'No SEO plugin detected — canonical not written';
+		} else {
+			if ( $seo_plugin === 'yoast' )    { update_post_meta( $post_id, '_yoast_wpseo_canonical', $canon ); }
+			elseif ( $seo_plugin === 'rankmath' ) { update_post_meta( $post_id, 'rank_math_canonical_url', $canon ); }
+			elseif ( $seo_plugin === 'aioseo' )   { update_post_meta( $post_id, '_aioseo_canonical_url', $canon ); }
+			elseif ( $seo_plugin === 'seopress' ) { update_post_meta( $post_id, '_seopress_robots_canonical', $canon ); }
+			$status = $seo_plugin ? 'Updated' : 'No SEO plugin detected — canonical not written';
+		}
+
+		if ( $seo_plugin ) { $job['updated']++; } else { $job['skipped']++; }
+
+		if ( $rh ) {
+			fputcsv( $rh, array( $url, $post_id, $post_title, $old_canon, $canon, $seo_plugin ?: 'none', $edit_link, $status ) );
+		}
+
+		$canon_msg   = ( $canon !== '' ) ? ( $status . ' → "' . seobulkkit_console_snip( $canon ) . '"' ) : $status;
+		$batch_log[] = array( 'url' => $url, 'status' => $seo_plugin ? 'updated' : 'skipped', 'msg' => $canon_msg );
+	}
+
+	if ( $rh ) { fclose( $rh ); } // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+
+	$job['offset'] = $row_index;
+	if ( $row_index >= (int) $job['total'] ) { $job['done'] = true; seobulkkit_clear_page_caches(); }
+	update_option( SEOBULKKIT_CANONICAL_OPTION_KEY, $job, false );
+
+	$payload         = seobulkkit_canonical_progress_payload( $job );
+	$payload['rows'] = $batch_log;
+	wp_send_json_success( $payload );
+} );
+
+function seobulkkit_canonical_progress_payload( $job ) {
+	$total = max( 1, (int) $job['total'] );
+	return array(
+		'total'     => (int) $job['total'],
+		'offset'    => (int) $job['offset'],
+		'pct'       => min( 100, round( ( (int) $job['offset'] / $total ) * 100 ) ),
+		'updated'   => (int) $job['updated'],
+		'skipped'   => (int) $job['skipped'],
+		'not_found' => (array) $job['not_found'],
+		'done'      => ! empty( $job['done'] ),
+	);
+}
+
+add_action( 'admin_post_seobulkkit_canonical_download_report', function () {
+	if ( ! current_user_can( 'manage_options' ) ) { wp_die( 'Permission denied.' ); }
+	check_admin_referer( 'seobulkkit_canonical_download' );
+	$job = get_option( SEOBULKKIT_CANONICAL_OPTION_KEY );
+	if ( ! $job || empty( $job['report'] ) || ! file_exists( $job['report'] ) ) {
+		wp_die( 'No report available yet.' );
+	}
+	while ( ob_get_level() ) {
+		ob_end_clean();
+	}
+	nocache_headers();
+	header( 'Content-Type: text/csv; charset=utf-8' );
+	$_domain = wp_parse_url( home_url(), PHP_URL_HOST );
+	header( 'Content-Disposition: attachment; filename="' . $_domain . '-Canonical_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
+	$_csv_data = rtrim( file_get_contents( $job['report'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+	header( 'Content-Length: ' . strlen( $_csv_data ) );
+	echo $_csv_data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	exit;
+} );
+
+function seobulkkit_canonical_render_admin_page() {
+	$notice  = '';
+	$job     = get_option( SEOBULKKIT_CANONICAL_OPTION_KEY );
+
+	if ( isset( $_POST['seobulkkit_canonical_reset'] ) && check_admin_referer( 'seobulkkit_canonical_reset', 'seobulkkit_canonical_reset_nonce' ) ) {
+		if ( $job && ! empty( $job['report'] ) ) { wp_delete_file( $job['report'] ); }
+		if ( $job && ! empty( $job['file'] ) )   { wp_delete_file( $job['file'] ); }
+		delete_option( SEOBULKKIT_CANONICAL_OPTION_KEY );
+		$job    = false;
+		$notice = '<div class="notice notice-info"><p>Previous job cleared.</p></div>';
+	}
+
+	if ( isset( $_POST['seobulkkit_canonical_do_upload'] ) ) {
+		$result = seobulkkit_canonical_handle_upload();
+		if ( $result === true ) {
+			$notice = '<div class="notice notice-success"><p>CSV loaded. Click Start or Auto-Run below.</p></div>';
+		} else {
+			$notice = '<div class="notice notice-error"><p>' . esc_html( $result ) . '</p></div>';
+		}
+		$job = get_option( SEOBULKKIT_CANONICAL_OPTION_KEY );
+	}
+
+	$has_job     = $job && ! empty( $job['file'] ) && file_exists( $job['file'] );
+	$batch_nonce = wp_create_nonce( 'seobulkkit_canonical_batch' );
+	$ajax_url    = admin_url( 'admin-ajax.php' );
+	?>
+	<?php echo wp_kses_post( $notice ); ?>
+	<div style="background:#fff;border:1px solid #ccd0d4;padding:14px 18px;margin:14px 0;border-radius:4px;max-width:900px;">
+		<form method="post" enctype="multipart/form-data">
+			<?php wp_nonce_field( 'seobulkkit_canonical_upload', 'seobulkkit_canonical_nonce' ); ?>
+			<strong>Upload Canonical CSV:</strong>
+			<input type="file" name="seobulkkit_canonical_csv" accept=".csv,.xlsx" required>
+			Batch size: <input type="number" name="seobulkkit_canonical_batch" value="<?php echo esc_attr( $has_job ? (int) $job['batch'] : SEOBULKKIT_CANONICAL_DEFAULT_BATCH ); ?>" min="1" max="100" style="width:70px;">
+			<button type="submit" name="seobulkkit_canonical_do_upload" value="1" class="button button-secondary">Load File</button>
+		</form>
+	</div>
+
+	<?php if ( $has_job ) : $payload = seobulkkit_canonical_progress_payload( $job ); ?>
+	<div style="background:#fff;border:1px solid #ccd0d4;padding:14px 18px;margin:14px 0;border-radius:4px;max-width:900px;">
+		<p><strong>Progress:</strong> <?php echo (int) $payload['offset']; ?> / <?php echo (int) $payload['total']; ?> rows (<?php echo (int) $payload['pct']; ?>%) &mdash;
+		Updated: <?php echo (int) $payload['updated']; ?> &mdash; Skipped: <?php echo (int) $payload['skipped']; ?></p>
+		<div style="background:#e0e0e0;border-radius:4px;height:12px;max-width:600px;">
+			<div id="seobulkkit-canonical-bar" style="background:#2271b1;height:12px;border-radius:4px;width:<?php echo (int) $payload['pct']; ?>%;transition:width .3s;"></div>
+		</div>
+		<?php seobulkkit_print_console_block( 'canonical' ); ?>
+		<p style="margin-top:10px;">
+			<button id="seobulkkit-canonical-start" class="button button-primary" <?php echo $payload['done'] ? 'disabled' : ''; ?>>
+				<?php echo $payload['done'] ? 'Done' : ( $payload['offset'] > 0 ? 'Resume' : 'Start' ); ?>
+			</button>
+			<button id="seobulkkit-canonical-auto" class="button" <?php echo $payload['done'] ? 'disabled' : ''; ?>>Auto-Run</button>
+			<button id="seobulkkit-canonical-pause" class="button" disabled>Pause</button>
+			<?php if ( $payload['done'] || $payload['offset'] > 0 ) : ?>
+				<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_canonical_download_report' ), 'seobulkkit_canonical_download' ) ); ?>" class="button">Download Report</a>
+			<?php endif; ?>
+		</p>
+		<?php if ( $payload['done'] ) : ?>
+			<p><a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_canonical_download_report' ), 'seobulkkit_canonical_download' ) ); ?>" class="button button-primary">Download Report (CSV)</a></p>
+		<?php endif; ?>
+		<form method="post" style="margin-top:8px;">
+			<?php wp_nonce_field( 'seobulkkit_canonical_reset', 'seobulkkit_canonical_reset_nonce' ); ?>
+			<button type="submit" name="seobulkkit_canonical_reset" value="1" class="button">Reset / Clear Job</button>
+		</form>
+	</div>
+	<?php
+	wp_register_script( 'seobulkkit-canonical-batch', false, array(), SEOBULKKIT_VERSION, true );
+	wp_enqueue_script( 'seobulkkit-canonical-batch' );
+	wp_localize_script( 'seobulkkit-canonical-batch', 'seobulkkitCanonicalData', array(
+		'ajaxUrl' => $ajax_url,
+		'action'  => SEOBULKKIT_CANONICAL_AJAX_ACTION,
+		'nonce'   => $batch_nonce,
+	) );
+	$seobulkkit_canonical_inline_js = <<<'JS'
+	(function(){
+		var ajaxUrl   = seobulkkitCanonicalData.ajaxUrl;
+		var action    = seobulkkitCanonicalData.action;
+		var nonce     = seobulkkitCanonicalData.nonce;
+		var running   = false, stop = false;
+		var con       = seobulkkitConsole('seobulkkit-canonical-console', 'seobulkkit-canonical-elapsed');
+		function updateUI(d){
+			document.getElementById('seobulkkit-canonical-bar').style.width = d.pct + '%';
+			con.log(d.rows);
+		}
+		function runBatch(cb){
+			if(stop){running=false;return;}
+			var fd=new FormData();
+			fd.append('action',action);fd.append('nonce',nonce);
+			fetch(ajaxUrl,{method:'POST',body:fd}).then(function(r){return r.json();}).then(function(r){
+				if(r.success){updateUI(r.data);if(r.data.done){running=false;con.done('Done. Reloading…');setTimeout(function(){location.reload();},900);}else if(cb){runBatch(cb);}}
+				else{running=false;}
+			}).catch(function(){running=false;});
+		}
+		document.getElementById('seobulkkit-canonical-start').addEventListener('click',function(e){
+			e.preventDefault();if(running)return;stop=false;running=true;
+			document.getElementById('seobulkkit-canonical-pause').disabled=false;
+			runBatch(false);
+		});
+		document.getElementById('seobulkkit-canonical-auto').addEventListener('click',function(e){
+			e.preventDefault();if(running)return;stop=false;running=true;
+			document.getElementById('seobulkkit-canonical-pause').disabled=false;
+			runBatch(true);
+		});
+		document.getElementById('seobulkkit-canonical-pause').addEventListener('click',function(e){
+			e.preventDefault();stop=true;this.disabled=true;
+		});
+	}());
+JS;
+	wp_add_inline_script( 'seobulkkit-canonical-batch', $seobulkkit_canonical_inline_js );
+	?>
+	<?php endif;
+}
+
+/* ===================== TAB: SCHEMA ===================== */
+
+define( 'SEOBULKKIT_SCHEMA_OPTION_KEY',   'seobulkkit_schema_job' );
+define( 'SEOBULKKIT_SCHEMA_AJAX_ACTION',  'seobulkkit_schema_process_batch' );
+define( 'SEOBULKKIT_SCHEMA_DEFAULT_BATCH', 5 );
+define( 'SEOBULKKIT_SCHEMA_META_KEY',     '_seobulkkit_schema_json' );
+
+// Unified wp_head buffer — runs on every page.
+// Priority 0: starts before Yoast (1), Rank Math (1), and all other SEO plugins.
+// Handles two things in one pass:
+//   1. Deduplicates <title> and <meta name="description"> from multiple SEO plugins.
+//   2. Replaces any existing JSON-LD schema of the same @type with ours (in-place).
+add_action( 'wp_head', function () {
+	// Load schema data for this page if available (posts or taxonomy term archives).
+	$stored = '';
+	if ( is_singular() ) {
+		$stored = get_post_meta( get_the_ID(), SEOBULKKIT_SCHEMA_META_KEY, true );
+	} elseif ( is_tax() || is_category() || is_tag() ) {
+		$queried = get_queried_object();
+		if ( $queried instanceof WP_Term ) {
+			$stored = get_term_meta( $queried->term_id, SEOBULKKIT_SCHEMA_META_KEY, true );
+		}
+	}
+	if ( $stored ) {
+		$schemas = json_decode( $stored, true );
+		if ( is_array( $schemas ) && ! empty( $schemas ) ) {
+			$our_map = array();
+			foreach ( $schemas as $json ) {
+				$d = json_decode( $json, true );
+				if ( isset( $d['@type'] ) ) {
+					$our_map[ $d['@type'] ] = $json;
+				}
+			}
+			if ( ! empty( $our_map ) ) {
+				$GLOBALS['seobulkkit_schema_map']  = $our_map;
+				$GLOBALS['seobulkkit_schema_data'] = $schemas;
+			}
+		}
+	}
+	$GLOBALS['seobulkkit_head_ob_level'] = ob_get_level();
+	ob_start();
+}, 0 );
+
+add_action( 'wp_head', function () {
+	if ( ! isset( $GLOBALS['seobulkkit_head_ob_level'] ) ) { return; }
+
+	$buffered = ( ob_get_level() > $GLOBALS['seobulkkit_head_ob_level'] ) ? ob_get_clean() : '';
+
+	if ( $buffered ) {
+		// 1. Deduplicate <title> — keep only the first non-empty occurrence.
+		$title_found = false;
+		$buffered    = preg_replace_callback(
+			'~<title>([\s\S]*?)</title>~i',
+			function ( $m ) use ( &$title_found ) {
+				if ( trim( $m[1] ) === '' ) { return ''; }
+				if ( $title_found ) { return ''; }
+				$title_found = true;
+				return $m[0];
+			},
+			$buffered
+		);
+
+		// 2. Deduplicate <meta name="description"> — keep only the first with non-empty content.
+		$desc_found = false;
+		$buffered   = preg_replace_callback(
+			'~<meta\s+name=["\']description["\'][^>]*/?>~i',
+			function ( $m ) use ( &$desc_found ) {
+				if ( ! preg_match( '/content=["\']([^"\']*)["\']/', $m[0], $c ) || trim( $c[1] ) === '' ) {
+					return ''; // no content attribute or empty — drop it
+				}
+				if ( $desc_found ) { return ''; }
+				$desc_found = true;
+				return $m[0];
+			},
+			$buffered
+		);
+
+		// 3. Replace JSON-LD schema blocks of matching @type in-place with ours.
+		$our_map        = isset( $GLOBALS['seobulkkit_schema_map'] ) ? $GLOBALS['seobulkkit_schema_map'] : array();
+		$replaced_types = array();
+		if ( ! empty( $our_map ) ) {
+			$buffered = preg_replace_callback(
+				'~<script\s+type=["\']application/ld\+json["\'][^>]*>([\s\S]*?)</script>~i',
+				function ( $m ) use ( $our_map, &$replaced_types ) {
+					$d = json_decode( trim( $m[1] ), true );
+					if ( isset( $d['@type'] ) && isset( $our_map[ $d['@type'] ] ) ) {
+						$replaced_types[] = $d['@type'];
+						// Escape </script> (any case) inside JSON-LD to prevent HTML-parser tag breakout.
+						$safe_json = preg_replace( '~</script>~i', '<\/script>', wp_unslash( $our_map[ $d['@type'] ] ) );
+						return '<script type="application/ld+json">' . "\n" . $safe_json . "\n" . '</script>';
+					}
+					return $m[0];
+				},
+				$buffered
+			);
+		}
+
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $buffered is WordPress-generated <head> HTML captured via ob_get_clean() and cannot be escaped without corrupting the markup. Any plugin-inserted schema JSON has </script> sequences (all letter-cases) replaced with <\/script> via preg_replace before insertion into the buffer.
+		echo $buffered;
+
+		// 4. Append schema types we manage that had no existing block to replace.
+		$schemas = isset( $GLOBALS['seobulkkit_schema_data'] ) ? $GLOBALS['seobulkkit_schema_data'] : array();
+		foreach ( $schemas as $json ) {
+			$d = json_decode( $json, true );
+			if ( ! isset( $d['@type'] ) || ! in_array( $d['@type'], $replaced_types, true ) ) {
+				// Escape </script> (any case) inside JSON-LD to prevent HTML-parser tag breakout.
+			$safe_json = preg_replace( '~</script>~i', '<\/script>', wp_unslash( $json ) );
+			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON-LD script block; $safe_json has all </script> variants neutralised above and is structurally fixed markup, not user-visible text.
+			echo '<script type="application/ld+json">' . "\n" . $safe_json . "\n" . '</script>' . "\n";
+			}
+		}
+	}
+
+	unset( $GLOBALS['seobulkkit_head_ob_level'], $GLOBALS['seobulkkit_schema_map'], $GLOBALS['seobulkkit_schema_data'] );
+}, 99999 );
+
+// Parse a DOCX file and return [ [url, json_ld], ... ]
+function seobulkkit_schema_docx_to_rows( $path ) {
+	if ( ! class_exists( 'ZipArchive' ) ) {
+		return new WP_Error( 'no_zip', 'ZipArchive is not available on this server.' );
+	}
+	$zip = new ZipArchive();
+	if ( $zip->open( $path ) !== true ) {
+		return new WP_Error( 'zip_fail', 'Could not open the DOCX file.' );
+	}
+	$xml = $zip->getFromName( 'word/document.xml' );
+	$zip->close();
+	if ( $xml === false ) {
+		return new WP_Error( 'xml_fail', 'Could not read word/document.xml from the DOCX.' );
+	}
+
+	$xml   = preg_replace( '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $xml );
+	$lines = array();
+
+	try {
+		$doc = seobulkkit_docx_load_xml( $xml );
+		if ( $doc ) {
+			$doc->registerXPathNamespace( 'w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main' );
+			$ps = $doc->xpath( '//w:p' );
+			if ( is_array( $ps ) ) {
+				foreach ( $ps as $p ) {
+					$p->registerXPathNamespace( 'w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main' );
+					$text  = '';
+					$texts = $p->xpath( './/w:t' );
+					if ( ! is_array( $texts ) ) { $texts = array(); }
+					foreach ( $texts as $t ) { $text .= (string) $t; }
+					$lines[] = $text;
+				}
+			}
+		}
+	} catch ( \Throwable $e ) {
+		$lines = array();
+	}
+
+	// Fall back to regex if XPath returned nothing or crashed.
+	if ( empty( $lines ) ) {
+		if ( preg_match_all( '/<w:p[\s>].*?<\/w:p>/s', $xml, $p_m ) ) {
+			foreach ( $p_m[0] as $p_xml ) {
+				$text = '';
+				if ( preg_match_all( '/<w:t(?:\s[^>]*)?>(.*?)<\/w:t>/s', $p_xml, $t_m ) ) {
+					foreach ( $t_m[1] as $frag ) { $text .= html_entity_decode( $frag, ENT_QUOTES | ENT_XML1, 'UTF-8' ); }
+				}
+				$lines[] = $text;
+			}
+		}
+		if ( empty( $lines ) ) {
+			return new WP_Error( 'parse_fail', 'Could not parse the DOCX document XML.' );
+		}
+	}
+
+	$rows        = array();
+	$current_url = '';
+	$in_script   = false;
+	$json_buf    = array();
+
+	foreach ( $lines as $line ) {
+		$trimmed = trim( $line );
+
+		// ── URL detection ──────────────────────────────────────────────────────
+		// Supported prefixes (case-insensitive):
+		//   "Page URL - https://..."  /  "URL: https://..."  /  "Page: https://..."
+		//   or a bare https:// URL on its own line
+		$url_found = '';
+		// Separator tolerant of colon, hyphen, en dash, or em dash in any
+		// combination ("URL:", "URL -", "URL –", "URL: -", ...) — same
+		// reasoning as the FnR label parser above.
+		if ( preg_match( '/(?:page\s+)?url(?:\s*[:\x{2013}\x{2014}-])+\s*(https?:\/\/[^\s"\'<>]+)/iu', $trimmed, $m ) ) {
+			$url_found = trim( $m[1] );
+		} elseif ( preg_match( '/^page(?:\s*[:\x{2013}\x{2014}-])+\s*(https?:\/\/[^\s"\'<>]+)/iu', $trimmed, $m ) ) {
+			$url_found = trim( $m[1] );
+		} elseif ( preg_match( '/^(https?:\/\/[^\s"\'<>]+)$/', $trimmed, $m ) ) {
+			$url_found = trim( $m[1] );
+		}
+
+		if ( $url_found !== '' ) {
+			$in_script   = false;
+			$json_buf    = array();
+			$current_url = $url_found;
+			continue;
+		}
+
+		// ── Opening <script type="application/ld+json"> ────────────────────────
+		if ( stripos( $trimmed, '<script' ) !== false && stripos( $trimmed, 'ld+json' ) !== false ) {
+			if ( $current_url !== '' ) {
+				$in_script = true;
+				$json_buf  = array();
+				// Capture any JSON on the same line after the opening tag.
+				$after = preg_replace( '/<script[^>]*>/i', '', $trimmed );
+				if ( trim( $after ) !== '' && stripos( $after, '</script>' ) === false ) {
+					$json_buf[] = trim( $after );
+				}
+			}
+			continue;
+		}
+
+		// ── Closing </script> ──────────────────────────────────────────────────
+		if ( $in_script && stripos( $trimmed, '</script>' ) !== false ) {
+			$before = preg_replace( '/<\/script>/i', '', $trimmed );
+			if ( trim( $before ) !== '' ) { $json_buf[] = trim( $before ); }
+			$json_string = implode( "\n", $json_buf );
+			if ( trim( $json_string ) !== '' ) {
+				$rows[] = array( $current_url, $json_string );
+			}
+			$in_script = false;
+			$json_buf  = array();
+			continue;
+		}
+
+		// ── Accumulate JSON lines while inside script block ────────────────────
+		if ( $in_script ) {
+			$json_buf[] = $line; // preserve original indentation for pretty JSON
+		}
+	}
+
+	return $rows;
+}
+
+function seobulkkit_schema_handle_upload() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return 'You do not have permission to do this.';
+	}
+	if ( ! isset( $_POST['seobulkkit_schema_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['seobulkkit_schema_nonce'] ) ), 'seobulkkit_schema_upload' ) ) {
+		return 'Security check failed. Please reload and try again.';
+	}
+	if ( empty( $_FILES['seobulkkit_schema_file']['tmp_name'] ) ) {
+		return 'No file was uploaded.';
+	}
+	$name = isset( $_FILES['seobulkkit_schema_file']['name'] ) ? sanitize_file_name( wp_unslash( $_FILES['seobulkkit_schema_file']['name'] ) ) : 'schema.docx';
+	if ( ! preg_match( '/\.(csv|xlsx|docx)$/i', $name ) ) {
+		return 'Please upload a .csv, .xlsx, or .docx file.';
+	}
+
+	$is_docx = (bool) preg_match( '/\.docx$/i', $name );
+
+	// Handle DOCX upload.
+	if ( $is_docx ) {
+		if ( ! function_exists( 'wp_handle_upload' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+		}
+		$sub           = seobulkkit_upload_subdir();
+		$subdir_filter = static function ( $dirs ) use ( $sub ) {
+			$dirs['subdir'] = '/' . $sub;
+			$dirs['path']   = $dirs['basedir'] . '/' . $sub;
+			$dirs['url']    = $dirs['baseurl'] . '/' . $sub;
+			return $dirs;
+		};
+		$type_filter = static function ( $info, $file, $filename ) {
+			if ( preg_match( '/\.docx$/i', (string) $filename ) ) {
+				$info['ext']  = 'docx';
+				$info['type'] = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+			}
+			return $info;
+		};
+		add_filter( 'upload_dir', $subdir_filter );
+		add_filter( 'wp_check_filetype_and_ext', $type_filter, 10, 3 );
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.NonceVerification.Missing
+		$up = wp_handle_upload( $_FILES['seobulkkit_schema_file'], array(
+			'test_form' => false,
+			'mimes'     => array( 'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ),
+		) );
+		remove_filter( 'upload_dir', $subdir_filter );
+		remove_filter( 'wp_check_filetype_and_ext', $type_filter, 10 );
+		if ( ! is_array( $up ) || ! empty( $up['error'] ) || empty( $up['file'] ) ) {
+			return isset( $up['error'] ) ? $up['error'] : 'Could not save the uploaded DOCX file.';
+		}
+		$rows = seobulkkit_schema_docx_to_rows( $up['file'] );
+		wp_delete_file( $up['file'] );
+		if ( is_wp_error( $rows ) ) { return $rows->get_error_message(); }
+		if ( empty( $rows ) ) { return 'There is nothing to update in Schema — no URL + schema blocks were found in the DOCX. Check the document format.'; }
+
+		// Write rows to a temp CSV for batch processing.
+		$dest_dir = trailingslashit( dirname( $up['file'] ) );
+		$dest     = $dest_dir . 'schema-' . time() . '.csv';
+		$fh       = fopen( $dest, 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		if ( ! $fh ) { return 'Could not write temporary file.'; }
+		fwrite( $fh, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+		fputcsv( $fh, array( 'URL', 'Schema JSON' ) );
+		foreach ( $rows as $row ) { fputcsv( $fh, $row ); }
+		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		$total      = count( $rows );
+		$has_header = true;
+	} else {
+		// CSV / XLSX.
+		$upload = seobulkkit_handle_csv_upload( 'seobulkkit_schema_file' );
+		if ( is_wp_error( $upload ) ) { return $upload->get_error_message(); }
+		$dest     = $upload['file'];
+		$dest_dir = dirname( $dest );
+
+		$raw = file_get_contents( $dest ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		if ( $raw !== false ) {
+			$raw = preg_replace( '/^\xEF\xBB\xBF/', '', $raw );
+			$raw = str_replace( array( "\r\n", "\r" ), "\n", $raw );
+			file_put_contents( $dest, $raw ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		}
+
+		$total      = 0;
+		$has_header = false;
+		$header_row = array();
+		if ( ( $fh = fopen( $dest, 'r' ) ) !== false ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+			$first = fgetcsv( $fh );
+			if ( $first !== false ) {
+				if ( isset( $first[0] ) ) { $first[0] = preg_replace( '/^\xEF\xBB\xBF/', '', $first[0] ); }
+				$cell0 = strtolower( trim( isset( $first[0] ) ? $first[0] : '' ) );
+				if ( strpos( $cell0, 'http' ) !== 0 && strpos( $cell0, '/' ) !== 0 ) {
+					$has_header = true;
+					$header_row = $first;
+				} else {
+					$total++;
+				}
+			}
+			while ( fgetcsv( $fh ) !== false ) { $total++; }
+			fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		}
+		if ( $total < 1 ) { wp_delete_file( $dest ); return 'The file appears to be empty.'; }
+		if ( $has_header && $header_row ) {
+			$found = false;
+			foreach ( $header_row as $cell ) {
+				$h = strtolower( trim( $cell ) );
+				if ( strpos( $h, 'schema' ) !== false || strpos( $h, 'json' ) !== false ) { $found = true; break; }
+			}
+			if ( ! $found ) {
+				wp_delete_file( $dest );
+				return 'There is nothing to update in Schema — no "Schema JSON" column found. Please add the correct file or check the sample file.';
+			}
+		}
+	}
+
+	$batch  = isset( $_POST['seobulkkit_schema_batch'] ) ? max( 1, (int) $_POST['seobulkkit_schema_batch'] ) : SEOBULKKIT_SCHEMA_DEFAULT_BATCH;
+	$report = trailingslashit( $dest_dir ) . 'schema-report-' . time() . '.csv';
+	if ( ( $rh = fopen( $report, 'w' ) ) !== false ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		fwrite( $rh, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+		fputcsv( $rh, array( 'URL', 'Post ID', 'Post Title', 'Schema Type Detected', 'Edit Link', 'Status' ) );
+		fclose( $rh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	update_option( SEOBULKKIT_SCHEMA_OPTION_KEY, array(
+		'file'       => $dest,
+		'report'     => $report,
+		'has_header' => $has_header,
+		'total'      => $total,
+		'offset'     => 0,
+		'updated'    => 0,
+		'skipped'    => 0,
+		'batch'      => $batch,
+		'not_found'  => array(),
+		'started'    => time(),
+		'done'       => false,
+	), false );
+
+	return true;
+}
+
+/**
+ * Normalize invisible/non-standard Unicode whitespace to plain ASCII space
+ * (or newline for line/paragraph separators) before json_decode(). Word
+ * documents very commonly carry non-breaking spaces (U+00A0) — and
+ * occasionally other Unicode space variants — anywhere a normal space
+ * visually appears, including JSON indentation pasted into a DOCX. Per
+ * RFC 8259 only space/tab/CR/LF are valid JSON whitespace, so a stray NBSP
+ * sitting between tokens (e.g. right after "{" before the first key) makes
+ * json_decode() report a syntax error even though the JSON reads as
+ * correct to the eye.
+ */
+function seobulkkit_schema_normalize_json_whitespace( $str ) {
+	$map = array(
+		"\xC2\xA0"     => ' ',  // U+00A0 no-break space
+		"\xE2\x80\x80" => ' ',  // U+2000 en quad
+		"\xE2\x80\x81" => ' ',  // U+2001 em quad
+		"\xE2\x80\x82" => ' ',  // U+2002 en space
+		"\xE2\x80\x83" => ' ',  // U+2003 em space
+		"\xE2\x80\x84" => ' ',  // U+2004 three-per-em space
+		"\xE2\x80\x85" => ' ',  // U+2005 four-per-em space
+		"\xE2\x80\x86" => ' ',  // U+2006 six-per-em space
+		"\xE2\x80\x87" => ' ',  // U+2007 figure space
+		"\xE2\x80\x88" => ' ',  // U+2008 punctuation space
+		"\xE2\x80\x89" => ' ',  // U+2009 thin space
+		"\xE2\x80\x8A" => ' ',  // U+200A hair space
+		"\xE2\x80\x8B" => '',   // U+200B zero-width space
+		"\xE2\x80\xA8" => "\n", // U+2028 line separator
+		"\xE2\x80\xA9" => "\n", // U+2029 paragraph separator
+		"\xE2\x80\xAF" => ' ',  // U+202F narrow no-break space
+		"\xE2\x81\x9F" => ' ',  // U+205F medium mathematical space
+		"\xE3\x80\x80" => ' ',  // U+3000 ideographic space
+		"\xEF\xBB\xBF" => '',   // U+FEFF BOM / zero-width no-break space
+	);
+	return str_replace( array_keys( $map ), array_values( $map ), $str );
+}
+
+add_action( 'wp_ajax_' . SEOBULKKIT_SCHEMA_AJAX_ACTION, function () {
+	if ( ! current_user_can( 'manage_options' ) ) { wp_send_json_error( 'permission' ); }
+	check_ajax_referer( 'seobulkkit_schema_batch', 'nonce' );
+
+	$job = get_option( SEOBULKKIT_SCHEMA_OPTION_KEY );
+	if ( ! $job || empty( $job['file'] ) || ! file_exists( $job['file'] ) ) { wp_send_json_error( 'no-job' ); }
+	if ( ! empty( $job['done'] ) ) { wp_send_json_success( seobulkkit_schema_progress_payload( $job ) ); }
+
+	$batch_size  = max( 1, (int) $job['batch'] );
+	$start_index = (int) $job['offset'];
+
+	$fh = fopen( $job['file'], 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+	if ( ! $fh ) { wp_send_json_error( 'open-fail' ); }
+	if ( ! empty( $job['has_header'] ) ) { fgetcsv( $fh ); }
+
+	$row_index = 0;
+	while ( $row_index < $start_index && fgetcsv( $fh ) !== false ) { $row_index++; }
+
+	$processed  = 0;
+	$batch_log  = array();
+	$rh         = ! empty( $job['report'] ) ? fopen( $job['report'], 'a' ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+
+	while ( $processed < $batch_size && ( $row = fgetcsv( $fh ) ) !== false ) {
+		$row_index++;
+		$processed++;
+
+		$url        = isset( $row[0] ) ? trim( $row[0] ) : '';
+		$schema_raw = isset( $row[1] ) ? trim( $row[1] ) : '';
+
+		if ( $url === '' ) {
+			$job['skipped']++;
+			$batch_log[] = array( 'url' => '(empty)', 'status' => 'skip', 'label' => 'Skipped: empty URL' );
+			if ( $rh ) { fputcsv( $rh, array( $url, '-', '-', '-', '-', 'Skipped: empty URL' ) ); }
+			continue;
+		}
+		if ( $schema_raw === '' ) {
+			$job['skipped']++;
+			$batch_log[] = array( 'url' => $url, 'status' => 'skip', 'label' => 'Skipped: empty schema JSON' );
+			if ( $rh ) { fputcsv( $rh, array( $url, '-', '-', '-', '-', 'Skipped: empty schema JSON' ) ); }
+			continue;
+		}
+
+		// Validate JSON. DOCX/Word text commonly carries non-breaking spaces
+		// (U+00A0) and other invisible Unicode whitespace where it looks like
+		// a normal space or line indent — those are NOT valid JSON whitespace
+		// (only plain space/tab/CR/LF are per RFC 8259), so json_decode()
+		// rejects it as a syntax error even though the JSON reads as correct
+		// to the eye. Normalize those to plain ASCII whitespace first.
+		$schema_raw = seobulkkit_schema_normalize_json_whitespace( $schema_raw );
+		$decoded    = json_decode( $schema_raw, true );
+		if ( json_last_error() !== JSON_ERROR_NONE ) {
+			$job['skipped']++;
+			$batch_log[] = array( 'url' => $url, 'status' => 'skip', 'label' => 'Skipped: invalid JSON — ' . json_last_error_msg() );
+			if ( $rh ) { fputcsv( $rh, array( $url, '-', '-', '-', '-', 'Skipped: invalid JSON — ' . json_last_error_msg() ) ); }
+			continue;
+		}
+
+		$schema_type = isset( $decoded['@type'] ) ? (string) $decoded['@type'] : 'Unknown';
+
+		$obj = seobulkkit_meta_resolve_url( $url );
+		if ( ! $obj || ! in_array( $obj['type'], array( 'post', 'term' ), true ) ) {
+			$job['not_found'][] = $url;
+			$batch_log[] = array( 'url' => $url, 'status' => 'notfound', 'label' => 'Not found: URL could not be resolved to a page or term' );
+			if ( $rh ) { fputcsv( $rh, array( $url, '-', '-', $schema_type, '-', 'Not matched: URL could not be resolved to a page or term' ) ); }
+			continue;
+		}
+
+		// Resolve title, edit link, and meta storage depending on object type.
+		$replaced = false;
+		if ( $obj['type'] === 'post' ) {
+			$post_id    = $obj['id'];
+			$post_title = seobulkkit_csv_title( get_the_title( $post_id ) );
+			$edit_link  = admin_url( 'post.php?post=' . $post_id . '&action=edit' );
+			$existing   = get_post_meta( $post_id, SEOBULKKIT_SCHEMA_META_KEY, true );
+			$existing   = ( $existing && is_array( json_decode( $existing, true ) ) ) ? json_decode( $existing, true ) : array();
+			foreach ( $existing as $i => $s ) {
+				$d = json_decode( $s, true );
+				if ( isset( $d['@type'] ) && $d['@type'] === $schema_type ) {
+					$existing[ $i ] = $schema_raw;
+					$replaced       = true;
+					break;
+				}
+			}
+			if ( ! $replaced ) { $existing[] = $schema_raw; }
+			update_post_meta( $post_id, SEOBULKKIT_SCHEMA_META_KEY, wp_json_encode( $existing ) );
+		} else {
+			// Term (category, tag, product_cat, etc.)
+			$term       = get_term( $obj['id'] );
+			$post_id    = 'term:' . $obj['id'];
+			$post_title = ( $term && ! is_wp_error( $term ) ) ? $term->name : 'Term #' . $obj['id'];
+			$edit_link  = admin_url( 'term.php?taxonomy=' . $obj['taxonomy'] . '&tag_ID=' . $obj['id'] );
+			$existing   = get_term_meta( $obj['id'], SEOBULKKIT_SCHEMA_META_KEY, true );
+			$existing   = ( $existing && is_array( json_decode( $existing, true ) ) ) ? json_decode( $existing, true ) : array();
+			foreach ( $existing as $i => $s ) {
+				$d = json_decode( $s, true );
+				if ( isset( $d['@type'] ) && $d['@type'] === $schema_type ) {
+					$existing[ $i ] = $schema_raw;
+					$replaced       = true;
+					break;
+				}
+			}
+			if ( ! $replaced ) { $existing[] = $schema_raw; }
+			update_term_meta( $obj['id'], SEOBULKKIT_SCHEMA_META_KEY, wp_json_encode( $existing ) );
+		}
+
+		$job['updated']++;
+		$action_label = $replaced ? 'Replaced ' . $schema_type : 'Added ' . $schema_type;
+		$batch_log[]  = array( 'url' => $url, 'title' => $post_title, 'status' => $replaced ? 'replaced' : 'added', 'label' => $action_label . ' — ' . $post_title );
+		if ( $rh ) {
+			fputcsv( $rh, array( $url, $post_id, $post_title, $schema_type, $edit_link, $replaced ? 'Replaced existing ' . $schema_type : 'Added ' . $schema_type ) );
+		}
+	}
+
+	if ( $rh ) { fclose( $rh ); } // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+
+	$job['offset'] = $row_index;
+	if ( $row_index >= (int) $job['total'] ) {
+		$job['done'] = true;
+		seobulkkit_clear_page_caches();
+	}
+	update_option( SEOBULKKIT_SCHEMA_OPTION_KEY, $job, false );
+	$payload        = seobulkkit_schema_progress_payload( $job );
+	$payload['log'] = $batch_log;
+	wp_send_json_success( $payload );
+} );
+
+function seobulkkit_schema_progress_payload( $job ) {
+	$total = max( 1, (int) $job['total'] );
+	return array(
+		'total'     => (int) $job['total'],
+		'offset'    => (int) $job['offset'],
+		'pct'       => min( 100, round( ( (int) $job['offset'] / $total ) * 100 ) ),
+		'updated'   => (int) $job['updated'],
+		'skipped'   => (int) $job['skipped'],
+		'not_found' => (array) $job['not_found'],
+		'done'      => ! empty( $job['done'] ),
+	);
+}
+
+add_action( 'admin_post_seobulkkit_schema_download_report', function () {
+	if ( ! current_user_can( 'manage_options' ) ) { wp_die( 'Permission denied.' ); }
+	check_admin_referer( 'seobulkkit_schema_download' );
+	$job = get_option( SEOBULKKIT_SCHEMA_OPTION_KEY );
+	if ( ! $job || empty( $job['report'] ) || ! file_exists( $job['report'] ) ) {
+		wp_die( 'No report available yet.' );
+	}
+	while ( ob_get_level() ) {
+		ob_end_clean();
+	}
+	nocache_headers();
+	header( 'Content-Type: text/csv; charset=utf-8' );
+	$_domain = wp_parse_url( home_url(), PHP_URL_HOST );
+	header( 'Content-Disposition: attachment; filename="' . $_domain . '-Schema_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
+	$_csv_data = rtrim( file_get_contents( $job['report'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+	header( 'Content-Length: ' . strlen( $_csv_data ) );
+	echo $_csv_data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	exit;
+} );
+
+function seobulkkit_schema_render_admin_page() {
+	$notice = '';
+	$job    = get_option( SEOBULKKIT_SCHEMA_OPTION_KEY );
+
+	if ( isset( $_POST['seobulkkit_schema_reset'] ) && check_admin_referer( 'seobulkkit_schema_reset', 'seobulkkit_schema_reset_nonce' ) ) {
+		if ( $job && ! empty( $job['report'] ) ) { wp_delete_file( $job['report'] ); }
+		if ( $job && ! empty( $job['file'] ) )   { wp_delete_file( $job['file'] ); }
+		delete_option( SEOBULKKIT_SCHEMA_OPTION_KEY );
+		$job    = false;
+		$notice = '<div class="notice notice-info"><p>Previous job cleared.</p></div>';
+	}
+
+	if ( isset( $_POST['seobulkkit_schema_do_upload'] ) ) {
+		$result = seobulkkit_schema_handle_upload();
+		if ( $result === true ) {
+			$notice = '<div class="notice notice-success"><p>File loaded. Click Start or Auto-Run below.</p></div>';
+		} else {
+			$notice = '<div class="notice notice-error"><p>' . esc_html( $result ) . '</p></div>';
+		}
+		$job = get_option( SEOBULKKIT_SCHEMA_OPTION_KEY );
+	}
+
+	$has_job     = $job && ! empty( $job['file'] ) && file_exists( $job['file'] );
+	$batch_nonce = wp_create_nonce( 'seobulkkit_schema_batch' );
+	$ajax_url    = admin_url( 'admin-ajax.php' );
+	?>
+	<?php echo wp_kses_post( $notice ); ?>
+	<div style="background:#fff;border:1px solid #ccd0d4;padding:14px 18px;margin:14px 0;border-radius:4px;max-width:900px;">
+		<form method="post" enctype="multipart/form-data">
+			<?php wp_nonce_field( 'seobulkkit_schema_upload', 'seobulkkit_schema_nonce' ); ?>
+			<strong>Upload Schema file (DOCX / CSV / XLSX):</strong>
+			<input type="file" name="seobulkkit_schema_file" accept=".docx,.csv,.xlsx" required>
+			Batch size: <input type="number" name="seobulkkit_schema_batch" value="<?php echo esc_attr( $has_job ? (int) $job['batch'] : SEOBULKKIT_SCHEMA_DEFAULT_BATCH ); ?>" min="1" max="50" style="width:70px;">
+			<button type="submit" name="seobulkkit_schema_do_upload" value="1" class="button button-secondary">Load File</button>
+		</form>
+	</div>
+
+	<?php if ( $has_job ) : $payload = seobulkkit_schema_progress_payload( $job ); ?>
+	<div style="background:#fff;border:1px solid #ccd0d4;padding:14px 18px;margin:14px 0;border-radius:4px;max-width:900px;">
+		<p id="seobulkkit-schema-ptext"><strong>Progress:</strong> <?php echo (int) $payload['offset']; ?> / <?php echo (int) $payload['total']; ?> rows (<?php echo (int) $payload['pct']; ?>%) &mdash;
+		Updated: <?php echo (int) $payload['updated']; ?> &mdash; Skipped: <?php echo (int) $payload['skipped']; ?> &mdash; Not matched: <?php echo count( (array) $payload['not_found'] ); ?></p>
+		<div style="background:#e0e0e0;border-radius:4px;height:12px;max-width:600px;">
+			<div id="seobulkkit-schema-bar" style="background:#2271b1;height:12px;border-radius:4px;width:<?php echo (int) $payload['pct']; ?>%;transition:width .3s;"></div>
+		</div>
+		<p style="margin-top:10px;">
+			<button id="seobulkkit-schema-start" class="button button-primary" <?php echo $payload['done'] ? 'disabled' : ''; ?>>
+				<?php echo $payload['done'] ? 'Done' : ( $payload['offset'] > 0 ? 'Resume' : 'Start' ); ?>
+			</button>
+			<button id="seobulkkit-schema-auto" class="button" <?php echo $payload['done'] ? 'disabled' : ''; ?>>Auto-Run</button>
+			<button id="seobulkkit-schema-pause" class="button" disabled>Pause</button>
+			<?php if ( $payload['done'] || $payload['offset'] > 0 ) : ?>
+				<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_schema_download_report' ), 'seobulkkit_schema_download' ) ); ?>" class="button">Download Report</a>
+			<?php endif; ?>
+		</p>
+		<?php if ( $payload['done'] ) : ?>
+			<p><a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_schema_download_report' ), 'seobulkkit_schema_download' ) ); ?>" class="button button-primary">Download Report (CSV)</a></p>
+			<?php if ( ! empty( $payload['not_found'] ) ) : ?>
+			<details style="margin-top:10px;">
+				<summary style="cursor:pointer;color:#b71c1c;font-weight:600;">&#x26A0; <?php echo count( $payload['not_found'] ); ?> URL(s) could not be matched to any page &mdash; click to view</summary>
+				<textarea readonly style="width:100%;max-width:600px;height:120px;margin-top:6px;font-family:monospace;font-size:12px;"><?php echo esc_textarea( implode( "\n", $payload['not_found'] ) ); ?></textarea>
+				<p style="color:#666;font-size:12px;margin:4px 0 0;">These URLs were not found on this site. Check that the domain matches and the pages exist. Full details in the downloaded report.</p>
+			</details>
+			<?php endif; ?>
+		<?php endif; ?>
+		<form method="post" style="margin-top:8px;">
+			<?php wp_nonce_field( 'seobulkkit_schema_reset', 'seobulkkit_schema_reset_nonce' ); ?>
+			<button type="submit" name="seobulkkit_schema_reset" value="1" class="button">Reset / Clear Job</button>
+		</form>
+	</div>
+	<?php seobulkkit_print_console_block( 'schema' ); ?>
+	<?php
+	wp_register_script( 'seobulkkit-schema-batch', false, array(), SEOBULKKIT_VERSION, true );
+	wp_enqueue_script( 'seobulkkit-schema-batch' );
+	wp_localize_script( 'seobulkkit-schema-batch', 'seobulkkitSchemaData', array(
+		'ajaxUrl' => $ajax_url,
+		'action'  => SEOBULKKIT_SCHEMA_AJAX_ACTION,
+		'nonce'   => $batch_nonce,
+	) );
+	$seobulkkit_schema_inline_js = <<<'JS'
+	(function(){
+		var ajaxUrl  = seobulkkitSchemaData.ajaxUrl;
+		var action   = seobulkkitSchemaData.action;
+		var nonce    = seobulkkitSchemaData.nonce;
+		var running  = false, stop = false;
+		var bar      = document.getElementById('seobulkkit-schema-bar');
+		var pEl      = document.getElementById('seobulkkit-schema-ptext');
+		var btnStart = document.getElementById('seobulkkit-schema-start');
+		var btnAuto  = document.getElementById('seobulkkit-schema-auto');
+		var con      = seobulkkitConsole('seobulkkit-schema-console', 'seobulkkit-schema-elapsed');
+
+		var STATUS_MAP = { skip: 'skipped', notfound: 'not_found', added: 'updated', replaced: 'replaced', error: 'not_found' };
+
+		function appendLog(entries){
+			if(!entries||!entries.length) return;
+			con.log(entries.map(function(e){
+				return { url: e.url || '', status: STATUS_MAP[e.status] || e.status, msg: e.label || '' };
+			}));
+		}
+
+		function updateUI(d){
+			bar.style.width = d.pct + '%';
+			var nf = d.not_found ? d.not_found.length : 0;
+			pEl.innerHTML = '<strong>Progress:</strong> '+d.offset+' / '+d.total+' rows ('+d.pct+'%) &mdash; Updated: '+d.updated+' &mdash; Skipped: '+d.skipped+' &mdash; Not matched: '+nf;
+			if(d.log) appendLog(d.log);
+		}
+
+		function setRunning(on){
+			btnStart.disabled = on;
+			btnAuto.disabled  = on;
+			if(on){
+				btnStart.textContent = 'Running…';
+				btnAuto.textContent  = 'Running…';
+			} else {
+				btnStart.textContent = btnStart.getAttribute('data-label') || 'Start';
+				btnAuto.textContent  = 'Auto-Run';
+			}
+		}
+		btnStart.setAttribute('data-label', btnStart.textContent);
+
+		function runBatch(loop){
+			if(stop){running=false;setRunning(false);return;}
+			var fd=new FormData();
+			fd.append('action',action);fd.append('nonce',nonce);
+			fetch(ajaxUrl,{method:'POST',body:fd}).then(function(r){return r.json();}).then(function(r){
+				if(r.success){
+					updateUI(r.data);
+					if(r.data.done){running=false;setRunning(false);con.done('Done. Reloading…');setTimeout(function(){location.reload();},1500);}
+					else if(loop){runBatch(true);}
+					else{running=false;setRunning(false);}
+				} else {
+					appendLog([{status:'error',label:'Server error — check your error log.'}]);
+					running=false;setRunning(false);
+				}
+			}).catch(function(err){
+				appendLog([{status:'error',label:'Network error: '+err}]);
+				running=false;setRunning(false);
+			});
+		}
+
+		btnStart.addEventListener('click',function(e){
+			e.preventDefault();if(running)return;stop=false;running=true;setRunning(true);
+			document.getElementById('seobulkkit-schema-pause').disabled=false;
+			runBatch(false);
+		});
+		btnAuto.addEventListener('click',function(e){
+			e.preventDefault();if(running)return;stop=false;running=true;setRunning(true);
+			document.getElementById('seobulkkit-schema-pause').disabled=false;
+			runBatch(true);
+		});
+		document.getElementById('seobulkkit-schema-pause').addEventListener('click',function(e){
+			e.preventDefault();stop=true;this.disabled=true;setRunning(false);
+		});
+	}());
+JS;
+	wp_add_inline_script( 'seobulkkit-schema-batch', $seobulkkit_schema_inline_js );
+	?>
+	<?php endif;
+}
+
+/* ===================== TAB 5 (renumbered): PERFORMANCE ===================== */
+
+define( 'SEOBULKKIT_PERF_OPTION_KEY', 'seobulkkit_perf_settings' );
+
+/* ============================================================
+ * SETTINGS HELPER
+ * ============================================================ */
+function seobulkkit_perf_get_settings() {
+	$defaults = array(
+		'defer_js'       => false,
+		'defer_exclude'  => 'jquery,jquery-core',
+	);
+	return wp_parse_args( get_option( SEOBULKKIT_PERF_OPTION_KEY, array() ), $defaults );
+}
+
+/* ============================================================
+ * FRONT-END FILTERS (activated only when settings are on)
+ * ============================================================ */
+add_action( 'wp', function () {
+	if ( is_admin() ) {
+		return;
+	}
+	$s = seobulkkit_perf_get_settings();
+
+	if ( ! empty( $s['defer_js'] ) ) {
+		$exclude_raw = isset( $s['defer_exclude'] ) ? $s['defer_exclude'] : '';
+		$excludes    = array_filter( array_map( 'trim', explode( ',', $exclude_raw ) ) );
+
+		add_filter( 'script_loader_tag', function ( $tag, $handle, $src ) use ( $excludes ) {
+			// Skip if already deferred or async.
+			if ( strpos( $tag, 'defer' ) !== false || strpos( $tag, 'async' ) !== false ) {
+				return $tag;
+			}
+			foreach ( $excludes as $ex ) {
+				if ( $ex !== '' && ( $handle === $ex || stripos( $src, $ex ) !== false ) ) {
+					return $tag;
+				}
+			}
+			return str_replace( '<script ', '<script defer ', $tag );
+		}, 100, 3 );
+	}
+} );
+
+/* ============================================================
+ * .HTACCESS RULE GENERATORS
+ * ============================================================ */
+function seobulkkit_perf_htaccess_cache_rules() {
+	return <<<'RULES'
+# BEGIN Digigyan SEO Toolkit - Browser Caching
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType text/css                    "access plus 1 year"
+    ExpiresByType application/javascript      "access plus 1 year"
+    ExpiresByType text/javascript             "access plus 1 year"
+    ExpiresByType image/jpeg                  "access plus 1 year"
+    ExpiresByType image/png                   "access plus 1 year"
+    ExpiresByType image/gif                   "access plus 1 year"
+    ExpiresByType image/webp                  "access plus 1 year"
+    ExpiresByType image/svg+xml               "access plus 1 year"
+    ExpiresByType image/x-icon                "access plus 1 year"
+    ExpiresByType application/pdf             "access plus 1 month"
+    ExpiresByType font/woff                   "access plus 1 year"
+    ExpiresByType font/woff2                  "access plus 1 year"
+    ExpiresByType application/font-woff       "access plus 1 year"
+    ExpiresByType application/font-woff2      "access plus 1 year"
+    ExpiresByType text/html                   "access plus 0 seconds"
+</IfModule>
+<IfModule mod_headers.c>
+    <FilesMatch "\.(css|js)$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
+    <FilesMatch "\.(jpg|jpeg|png|gif|webp|svg|ico|woff|woff2)$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
+</IfModule>
+# END Digigyan SEO Toolkit - Browser Caching
+RULES;
+}
+
+function seobulkkit_perf_htaccess_gzip_rules() {
+	return <<<'RULES'
+# BEGIN Digigyan SEO Toolkit - GZIP Compression
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html
+    AddOutputFilterByType DEFLATE text/css
+    AddOutputFilterByType DEFLATE text/javascript
+    AddOutputFilterByType DEFLATE application/javascript
+    AddOutputFilterByType DEFLATE application/x-javascript
+    AddOutputFilterByType DEFLATE application/json
+    AddOutputFilterByType DEFLATE application/xml
+    AddOutputFilterByType DEFLATE text/xml
+    AddOutputFilterByType DEFLATE text/plain
+    AddOutputFilterByType DEFLATE image/svg+xml
+    AddOutputFilterByType DEFLATE font/woff
+    AddOutputFilterByType DEFLATE font/woff2
+    AddOutputFilterByType DEFLATE application/font-woff
+    AddOutputFilterByType DEFLATE application/font-woff2
+    # Compress HTML sent with a gzip-compatible user agent.
+    BrowserMatch ^Mozilla/4 gzip-only-text/html
+    BrowserMatch ^Mozilla/4\.0[678] no-gzip
+    BrowserMatch \bMSIE !no-gzip !gzip-only-text/html
+    Header append Vary User-Agent env=!dont-vary
+</IfModule>
+# END Digigyan SEO Toolkit - GZIP Compression
+RULES;
+}
+
+function seobulkkit_perf_nginx_reference() {
+	return <<<'SNIPPET'
+# Nginx reference (add inside your server {} block)
+gzip on;
+gzip_types text/css application/javascript application/json image/svg+xml text/plain font/woff font/woff2;
+gzip_min_length 256;
+gzip_comp_level 6;
+gzip_vary on;
+
+location ~* \.(css|js|jpg|jpeg|png|gif|webp|svg|ico|woff|woff2|pdf)$ {
+    expires 1y;
+    add_header Cache-Control "public, max-age=31536000, immutable";
+    access_log off;
+}
+SNIPPET;
+}
+
+/* ============================================================
+ * .HTACCESS WRITE HELPER
+ * ============================================================ */
+function seobulkkit_perf_apply_htaccess( $block_id, $rules ) {
+	if ( ! function_exists( 'insert_with_markers' ) ) {
+		require_once ABSPATH . 'wp-admin/includes/misc.php';
+	}
+
+	$htaccess = ABSPATH . '.htaccess';
+
+	// Only write to an existing .htaccess; never create one on servers that don't use it.
+	if ( ! file_exists( $htaccess ) ) {
+		return new WP_Error( 'no_htaccess', 'No .htaccess file was found in the site root. Browser caching and GZIP rules only apply on Apache/LiteSpeed servers that use .htaccess.' );
+	}
+	if ( ! wp_is_writable( $htaccess ) ) {
+		return new WP_Error( 'not_writable', 'The .htaccess file is not writable. Please update its permissions and try again.' );
+	}
+
+	// The rule generators wrap the block in their own BEGIN/END markers (used for the
+	// copy-paste view). insert_with_markers() adds its own, so pass only the inner
+	// directives here to avoid doubled markers.
+	$marker = 'Digigyan SEO Toolkit - ' . $block_id;
+	$inner  = preg_replace( '/^\s*#\s*(?:BEGIN|END)\s+Digigyan SEO Toolkit.*$/m', '', $rules );
+	$lines  = explode( "\n", trim( (string) $inner, "\r\n" ) );
+
+	if ( ! insert_with_markers( $htaccess, $marker, $lines ) ) {
+		return new WP_Error( 'write_failed', 'Could not write the rules to .htaccess.' );
+	}
+	return true;
+}
+
+function seobulkkit_perf_remove_htaccess( $block_id ) {
+	$htaccess = ABSPATH . '.htaccess';
+	if ( ! file_exists( $htaccess ) || ! wp_is_writable( $htaccess ) ) {
+		return;
+	}
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+	$content = file_get_contents( $htaccess );
+	$begin   = '# BEGIN Digigyan SEO Toolkit - ' . $block_id;
+	$end     = '# END Digigyan SEO Toolkit - ' . $block_id;
+	$pattern = '/' . preg_quote( $begin, '/' ) . '[\s\S]*?' . preg_quote( $end, '/' ) . '\n?/';
+	$content = preg_replace( $pattern, '', $content );
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents, PluginCheck.CodeAnalysis.WriteFile.ABSPATHDetected -- writing to .htaccess at ABSPATH is intentional; wp_upload_dir() is not applicable here.
+	file_put_contents( $htaccess, $content );
+}
+
+/* ============================================================
+ * ADMIN SAVE HANDLER
+ * ============================================================ */
+add_action( 'admin_post_seobulkkit_perf_save', function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Permission denied.' );
+	}
+	check_admin_referer( 'seobulkkit_perf_save', 'seobulkkit_perf_nonce' );
+
+	$new = array(
+		'defer_js'      => ! empty( $_POST['defer_js'] ),
+		'defer_exclude' => isset( $_POST['defer_exclude'] ) ? sanitize_text_field( wp_unslash( $_POST['defer_exclude'] ) ) : 'jquery,jquery-core',
+	);
+	update_option( SEOBULKKIT_PERF_OPTION_KEY, $new );
+
+	// Handle .htaccess toggles, collecting any write errors to report back to the user.
+	$errors      = array();
+	$apply_cache = ! empty( $_POST['apply_cache_rules'] );
+	$apply_gzip  = ! empty( $_POST['apply_gzip_rules'] );
+
+	if ( $apply_cache ) {
+		$r = seobulkkit_perf_apply_htaccess( 'Browser Caching', seobulkkit_perf_htaccess_cache_rules() );
+		if ( is_wp_error( $r ) ) {
+			$errors[] = 'Browser caching: ' . $r->get_error_message();
+		}
+	} else {
+		seobulkkit_perf_remove_htaccess( 'Browser Caching' );
+	}
+
+	if ( $apply_gzip ) {
+		$r = seobulkkit_perf_apply_htaccess( 'GZIP Compression', seobulkkit_perf_htaccess_gzip_rules() );
+		if ( is_wp_error( $r ) ) {
+			$errors[] = 'GZIP compression: ' . $r->get_error_message();
+		}
+	} else {
+		seobulkkit_perf_remove_htaccess( 'GZIP Compression' );
+	}
+
+	if ( ! empty( $errors ) ) {
+		set_transient( 'seobulkkit_perf_htaccess_errors', $errors, MINUTE_IN_SECONDS );
+	}
+
+	wp_safe_redirect( admin_url( 'admin.php?page=bulkseokit-tools&tab=perf&saved=1' . ( ! empty( $errors ) ? '&htaccess_error=1' : '' ) ) );
+	exit;
+} );
+
+/* ============================================================
+ * DETECT WHAT'S ALREADY IN .HTACCESS
+ * ============================================================ */
+function seobulkkit_perf_htaccess_has( $block_id ) {
+	$htaccess = ABSPATH . '.htaccess';
+	if ( ! file_exists( $htaccess ) ) {
+		return false;
+	}
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+	$content = file_get_contents( $htaccess );
+	return strpos( $content, '# BEGIN Digigyan SEO Toolkit - ' . $block_id ) !== false;
+}
+
+/* ============================================================
+ * ADMIN PAGE RENDER
+ * ============================================================ */
+function seobulkkit_perf_render_admin_page() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+
+	$s         = seobulkkit_perf_get_settings();
+	$has_cache = seobulkkit_perf_htaccess_has( 'Browser Caching' );
+	$has_gzip  = seobulkkit_perf_htaccess_has( 'GZIP Compression' );
+
+	// Notices.
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	if ( isset( $_GET['saved'] ) ) {
+		echo '<div class="notice notice-success is-dismissible"><p>Performance settings saved.</p></div>';
+	}
+	$htaccess_errors = get_transient( 'seobulkkit_perf_htaccess_errors' );
+	if ( ! empty( $htaccess_errors ) ) {
+		delete_transient( 'seobulkkit_perf_htaccess_errors' );
+		echo '<div class="notice notice-error"><p><strong>Some .htaccess rules could not be applied:</strong></p><ul style="list-style:disc;margin:6px 0 6px 22px;">';
+		foreach ( (array) $htaccess_errors as $err ) {
+			echo '<li>' . esc_html( $err ) . '</li>';
+		}
+		echo '</ul></div>';
+	}
+	$cache_rules = seobulkkit_perf_htaccess_cache_rules();
+	$gzip_rules  = seobulkkit_perf_htaccess_gzip_rules();
+	$nginx_ref   = seobulkkit_perf_nginx_reference();
+	?>
+	<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+		<input type="hidden" name="action" value="seobulkkit_perf_save">
+		<?php wp_nonce_field( 'seobulkkit_perf_save', 'seobulkkit_perf_nonce' ); ?>
+
+		<!-- JS DEFER -->
+		<div style="background:#fff;border:1px solid #ccd0d4;padding:18px 22px;margin:0 0 16px;border-radius:4px;max-width:900px;">
+			<h2 style="margin-top:0;">Defer Non-Critical JavaScript</h2>
+			<p style="color:#666;margin-top:0;">Adds a <code>defer</code> attribute to <code>&lt;script&gt;</code> tags so JavaScript loads after HTML parsing, improving page speed scores. Scripts that already have <code>defer</code> or <code>async</code> are left as-is.</p>
+
+			<label style="display:block;margin-bottom:12px;">
+				<input type="checkbox" name="defer_js" value="1" <?php checked( $s['defer_js'] ); ?>>
+				<strong>Defer non-critical JS</strong>
+			</label>
+
+			<label style="display:block;">
+				<strong>Exclude scripts</strong> (comma-separated handle names or URL keywords &mdash; these will NOT be deferred):
+				<br>
+				<input type="text" name="defer_exclude" value="<?php echo esc_attr( $s['defer_exclude'] ); ?>" style="width:100%;max-width:600px;margin-top:6px;" placeholder="jquery,jquery-core,wc-cart">
+				<br><span style="color:#888;font-size:12px;">Common examples: <code>jquery</code>, <code>jquery-core</code>, <code>woocommerce</code>. Use the script handle (shown in page source as the <code>id</code> attribute minus the <code>-js</code> suffix) or any unique substring of the URL.</span>
+			</label>
+		</div>
+
+		<!-- BROWSER CACHING -->
+		<div style="background:#fff;border:1px solid #ccd0d4;padding:18px 22px;margin:0 0 16px;border-radius:4px;max-width:900px;">
+			<h2 style="margin-top:0;">Browser Caching &mdash; Apache .htaccess Rules</h2>
+			<p style="color:#666;margin-top:0;">These rules tell browsers to cache CSS, JS, images, and fonts locally for up to one year, eliminating <em>CSS not cached</em> and <em>JS not cached</em> audit warnings. They work on Apache with <code>mod_expires</code> and <code>mod_headers</code>.</p>
+
+			<label style="display:block;margin-bottom:14px;">
+				<input type="checkbox" name="apply_cache_rules" value="1" <?php checked( $has_cache ); ?>>
+				<strong>Apply browser caching rules to <code>.htaccess</code></strong>
+				<?php if ( $has_cache ) : ?>
+					<span style="color:#46b450;margin-left:8px;">&#10003; Currently active</span>
+				<?php endif; ?>
+			</label>
+
+			<p style="margin:0 0 6px;font-weight:600;">Preview / copy the rules:</p>
+			<textarea readonly rows="22" style="width:100%;font-family:monospace;font-size:12px;background:#f6f7f7;"><?php echo esc_textarea( $cache_rules ); ?></textarea>
+		</div>
+
+		<!-- GZIP COMPRESSION -->
+		<div style="background:#fff;border:1px solid #ccd0d4;padding:18px 22px;margin:0 0 16px;border-radius:4px;max-width:900px;">
+			<h2 style="margin-top:0;">GZIP Compression &mdash; Apache .htaccess Rules</h2>
+			<p style="color:#666;margin-top:0;">Enables server-side compression for HTML, CSS, JS, and fonts, fixing <em>JavaScript not compressed</em> and <em>CSS not compressed</em> audit warnings. Requires Apache <code>mod_deflate</code>.</p>
+
+			<label style="display:block;margin-bottom:14px;">
+				<input type="checkbox" name="apply_gzip_rules" value="1" <?php checked( $has_gzip ); ?>>
+				<strong>Apply GZIP compression rules to <code>.htaccess</code></strong>
+				<?php if ( $has_gzip ) : ?>
+					<span style="color:#46b450;margin-left:8px;">&#10003; Currently active</span>
+				<?php endif; ?>
+			</label>
+
+			<p style="margin:0 0 6px;font-weight:600;">Preview / copy the rules:</p>
+			<textarea readonly rows="18" style="width:100%;font-family:monospace;font-size:12px;background:#f6f7f7;"><?php echo esc_textarea( $gzip_rules ); ?></textarea>
+		</div>
+
+		<!-- NGINX REFERENCE -->
+		<div style="background:#fff;border:1px solid #ccd0d4;padding:18px 22px;margin:0 0 16px;border-radius:4px;max-width:900px;">
+			<h2 style="margin-top:0;">Nginx Reference (read-only)</h2>
+			<p style="color:#666;margin-top:0;">If your server uses Nginx, add the equivalent directives to your <code>server {}</code> block. This plugin cannot modify Nginx config directly &mdash; share this snippet with your host or system administrator.</p>
+			<textarea readonly rows="14" style="width:100%;font-family:monospace;font-size:12px;background:#f6f7f7;"><?php echo esc_textarea( $nginx_ref ); ?></textarea>
+		</div>
+
+		<p>
+			<button type="submit" class="button button-primary" style="font-size:14px;padding:6px 20px;">Save Performance Settings</button>
+		</p>
+	</form>
+	<?php
+}
+
+/* ===================== TAB 6: H1 FIXER ===================== */
+
+define( 'SEOBULKKIT_H1_OPTION_KEY',   'seobulkkit_h1_import_job' );
+define( 'SEOBULKKIT_H1_AJAX_ACTION',  'seobulkkit_h1_process_batch' );
+define( 'SEOBULKKIT_H1_DEFAULT_BATCH', 5 );
+
+/* ============================================================
+ * HEADING TAG HELPERS
+ * ============================================================ */
+
+/**
+ * Convert every H1 except the first one to $target_tag ('h2' or 'p').
+ * All existing attributes (class, style, id, data-*) are preserved so the
+ * visual size and format stay identical.
+ * For h2 conversion, the CSS class `sbk-h1-visual` is also added so any
+ * theme rule that sets a smaller font-size on h2 can be overridden with one
+ * site-wide CSS rule: h2.sbk-h1-visual { font-size: [your H1 size]; }
+ * Returns array( 'content' => string, 'changed' => int ).
+ */
+function seobulkkit_h1_fix_multiple( $html, $target_tag = 'h2' ) {
+	$target_tag = ( $target_tag === 'p' ) ? 'p' : 'h2';
+	$found      = 0;
+	$changed    = 0;
+	$result     = preg_replace_callback(
+		'/<h1(\b[^>]*)>([\s\S]*?)<\/h1>/i',
+		function ( $m ) use ( &$found, &$changed, $target_tag ) {
+			$found++;
+			if ( $found === 1 ) {
+				return $m[0]; // keep the first H1 intact
+			}
+			$changed++;
+			$attrs = $m[1];
+			if ( $target_tag === 'h2' ) {
+				// Inject helper class alongside any existing classes.
+				if ( preg_match( '/\bclass=["\']([^"\']*)["\']/', $attrs ) ) {
+					$attrs = preg_replace( '/(\bclass=["\'])([^"\']*)(["\'])/', '$1$2 sbk-h1-visual$3', $attrs, 1 );
+				} else {
+					$attrs .= ' class="sbk-h1-visual"';
+				}
+			}
+			// All inline styles and other attributes are preserved in $attrs for both targets.
+			return '<' . $target_tag . $attrs . '>' . $m[2] . '</' . $target_tag . '>';
+		},
+		$html
+	);
+	return array( 'content' => $result, 'changed' => $changed );
+}
+
+/**
+ * Convert all H1 tags to <p> tags, preserving every existing attribute
+ * (class, style, id, data-*) so the text looks identical on the front end.
+ * Returns array( 'content' => string, 'changed' => int ).
+ */
+function seobulkkit_h1_convert_to_p( $html ) {
+	$changed = 0;
+	$result  = preg_replace_callback(
+		'/<h1(\b[^>]*)>([\s\S]*?)<\/h1>/i',
+		function ( $m ) use ( &$changed ) {
+			$changed++;
+			// Preserve every attribute so font, colour, class all stay the same.
+			return '<p' . $m[1] . '>' . $m[2] . '</p>';
+		},
+		$html
+	);
+	return array( 'content' => $result, 'changed' => $changed );
+}
+
+/**
+ * Prepend a new H1 tag at the very start of the content string.
+ */
+function seobulkkit_h1_add( $html, $h1_text ) {
+	$h1_text = wp_kses( $h1_text, array() ); // strip tags, keep text only
+	if ( $h1_text === '' ) {
+		return array( 'content' => $html, 'changed' => 0 );
+	}
+	return array(
+		'content' => '<h1>' . esc_html( $h1_text ) . '</h1>' . "\n" . $html,
+		'changed' => 1,
+	);
+}
+
+/**
+ * Find the first occurrence of $find_text (falling back to $h1_text when
+ * $find_text is empty) inside an H2–H6 or <p> and promote that element to
+ * H1, replacing its inner text with $h1_text.
+ */
+function seobulkkit_h1_promote( $html, $h1_text, $find_text = '' ) {
+	if ( $h1_text === '' ) {
+		return array( 'content' => $html, 'changed' => 0 );
+	}
+	$search  = ( $find_text !== '' ) ? $find_text : $h1_text;
+	$new_text = esc_html( $h1_text );
+	$changed  = 0;
+	$escaped  = preg_quote( $search, '/' );
+
+	// Try H2–H6 first.
+	$result = preg_replace_callback(
+		'/<h[2-6](\b[^>]*)>(\s*' . $escaped . '\s*)<\/h[2-6]>/i',
+		function ( $m ) use ( &$changed, $new_text ) {
+			if ( $changed === 0 ) {
+				$changed++;
+				return '<h1' . $m[1] . '>' . $new_text . '</h1>';
+			}
+			return $m[0];
+		},
+		$html
+	);
+	if ( $changed ) {
+		return array( 'content' => $result, 'changed' => $changed );
+	}
+	// Fallback: plain <p> node.
+	$result2 = preg_replace_callback(
+		'/<p(\b[^>]*)>(\s*' . $escaped . '\s*)<\/p>/i',
+		function ( $m ) use ( &$changed, $new_text ) {
+			if ( $changed === 0 ) {
+				$changed++;
+				return '<h1>' . $new_text . '</h1>';
+			}
+			return $m[0];
+		},
+		$html,
+		1
+	);
+	return array( 'content' => $result2, 'changed' => $changed );
+}
+
+/**
+ * Rename the existing H1 tag(s). If $find_text is provided, only the first
+ * H1 whose inner text contains $find_text is updated; otherwise the first H1
+ * found is updated regardless of its current content.
+ */
+function seobulkkit_h1_rename( $html, $h1_text, $find_text = '' ) {
+	if ( $h1_text === '' ) {
+		return array( 'content' => $html, 'changed' => 0 );
+	}
+	$new_text = esc_html( $h1_text );
+	$changed  = 0;
+	$result   = preg_replace_callback(
+		'/<h1(\b[^>]*)>([\s\S]*?)<\/h1>/i',
+		function ( $m ) use ( &$changed, $new_text, $find_text ) {
+			if ( $changed > 0 ) {
+				return $m[0];
+			}
+			if ( $find_text !== '' && stripos( wp_strip_all_tags( $m[2] ), $find_text ) === false ) {
+				return $m[0];
+			}
+			$changed++;
+			return '<h1' . $m[1] . '>' . $new_text . '</h1>';
+		},
+		$html
+	);
+	return array( 'content' => $result, 'changed' => $changed );
+}
+
+/* ============================================================
+ * ELEMENTOR JSON WALKER — same pattern as Alt Text tab
+ * ============================================================ */
+function seobulkkit_h1_walk_elementor( &$elements, $action, $h1_text, &$changed ) {
+	if ( ! is_array( $elements ) ) {
+		return;
+	}
+	foreach ( $elements as &$el ) {
+		// Elementor heading widget.
+		if ( isset( $el['widgetType'] ) && $el['widgetType'] === 'heading' ) {
+			$tag = isset( $el['settings']['header_size'] ) ? strtolower( $el['settings']['header_size'] ) : '';
+
+			if ( $action === 'fix-multiple' ) {
+				static $first_h1_seen = false;
+				if ( $tag === 'h1' ) {
+					if ( ! $first_h1_seen ) {
+						$first_h1_seen = true;
+					} else {
+						$el['settings']['header_size'] = 'h2';
+						$changed++;
+					}
+				}
+			} elseif ( $action === 'promote-to-h1' && $h1_text !== '' ) {
+				$widget_text = isset( $el['settings']['title'] ) ? wp_strip_all_tags( $el['settings']['title'] ) : '';
+				if ( $tag !== 'h1' && stripos( $widget_text, $h1_text ) !== false ) {
+					$el['settings']['header_size'] = 'h1';
+					$changed++;
+				}
+			}
+		}
+
+		// Recurse into inner elements / columns / sections.
+		if ( ! empty( $el['elements'] ) ) {
+			seobulkkit_h1_walk_elementor( $el['elements'], $action, $h1_text, $changed );
+		}
+	}
+	unset( $el );
+}
+
+/**
+ * Apply an H1 action to a post's _elementor_data meta.
+ * Returns number of changes made.
+ */
+function seobulkkit_h1_update_elementor( $post_id, $action, $h1_text, $target_tag = 'h2', $find_text = '' ) {
+	$raw = get_post_meta( $post_id, '_elementor_data', true );
+	if ( ! $raw ) {
+		return 0;
+	}
+	$data = json_decode( $raw, true );
+	if ( ! is_array( $data ) ) {
+		return 0;
+	}
+
+	$changed = 0;
+	seobulkkit_h1_walk_elementor_stateless( $data, $action, $h1_text, $changed, false, $target_tag, $find_text );
+
+	if ( $changed > 0 ) {
+		$json = wp_json_encode( $data );
+		update_post_meta( $post_id, '_elementor_data', wp_slash( $json ) );
+		// Flush Elementor's own CSS cache for this post.
+		if ( class_exists( '\Elementor\Plugin' ) ) {
+			\Elementor\Plugin::$instance->files_manager->clear_cache();
+		}
+		update_post_meta( $post_id, '_elementor_css', '' );
+	}
+	return $changed;
+}
+
+function seobulkkit_h1_walk_elementor_stateless( &$elements, $action, $h1_text, &$changed, &$first_h1_seen = false, $target_tag = 'h2', $find_text = '' ) {
+	if ( ! is_array( $elements ) ) {
+		return;
+	}
+	foreach ( $elements as &$el ) {
+		if ( isset( $el['widgetType'] ) && $el['widgetType'] === 'heading' ) {
+			$tag = isset( $el['settings']['header_size'] ) ? strtolower( $el['settings']['header_size'] ) : '';
+
+			if ( $action === 'fix-multiple' ) {
+				if ( $tag === 'h1' ) {
+					if ( ! $first_h1_seen ) {
+						$first_h1_seen = true;
+					} else {
+						if ( $target_tag === 'h2' ) {
+							// Change semantic tag to H2 and add visual-preservation class.
+							$el['settings']['header_size'] = 'h2';
+							$existing_classes              = isset( $el['settings']['_css_classes'] ) ? trim( $el['settings']['_css_classes'] ) : '';
+							if ( strpos( $existing_classes, 'sbk-h1-visual' ) === false ) {
+								$el['settings']['_css_classes'] = trim( $existing_classes . ' sbk-h1-visual' );
+							}
+							$changed++;
+						} else {
+							// target_tag === 'p': Elementor heading widgets cannot render <p>.
+							// Mark as skipped — the caller surfaces this in the report.
+							// We do NOT increment $changed here so the caller knows Elementor
+							// had headings that need manual attention.
+						}
+					}
+				}
+			} elseif ( $action === 'to-paragraph' ) {
+				// Elementor heading widgets cannot render as <p>. Skipped — handled by caller.
+			} elseif ( $action === 'promote-to-h1' && $h1_text !== '' ) {
+				$widget_text = isset( $el['settings']['title'] ) ? wp_strip_all_tags( $el['settings']['title'] ) : '';
+				$search      = ( $find_text !== '' ) ? $find_text : $h1_text;
+				if ( $tag !== 'h1' && $changed === 0 && stripos( $widget_text, $search ) !== false ) {
+					$el['settings']['header_size'] = 'h1';
+					$el['settings']['title']       = $h1_text;
+					$changed++;
+				}
+			} elseif ( $action === 'rename-h1' && $h1_text !== '' ) {
+				$widget_text = isset( $el['settings']['title'] ) ? wp_strip_all_tags( $el['settings']['title'] ) : '';
+				$matches_find = ( $find_text === '' ) || ( stripos( $widget_text, $find_text ) !== false );
+				if ( $tag === 'h1' && $changed === 0 && $matches_find ) {
+					$el['settings']['title'] = $h1_text;
+					$changed++;
+				}
+			}
+		}
+		if ( ! empty( $el['elements'] ) ) {
+			seobulkkit_h1_walk_elementor_stateless( $el['elements'], $action, $h1_text, $changed, $first_h1_seen, $target_tag, $find_text );
+		}
+	}
+	unset( $el );
+}
+
+/* ============================================================
+ * APPLY H1 ACTION TO ONE POST (post_content + Elementor)
+ * Returns array( 'content_changed' => int, 'elementor_changed' => int )
+ * ============================================================ */
+function seobulkkit_h1_apply_to_post( $post_id, $action, $h1_text, $target_tag = 'h2', $find_text = '' ) {
+	$target_tag = ( $target_tag === 'p' ) ? 'p' : 'h2';
+
+	$post = get_post( $post_id );
+	if ( ! $post ) {
+		return array( 'content_changed' => 0, 'elementor_changed' => 0, 'elementor_skipped' => false );
+	}
+
+	$content         = $post->post_content;
+	$content_changed = 0;
+
+	if ( $action === 'fix-multiple' ) {
+		$r               = seobulkkit_h1_fix_multiple( $content, $target_tag );
+		$content         = $r['content'];
+		$content_changed = $r['changed'];
+	} elseif ( $action === 'add-h1' ) {
+		$r               = seobulkkit_h1_add( $content, $h1_text );
+		$content         = $r['content'];
+		$content_changed = $r['changed'];
+	} elseif ( $action === 'promote-to-h1' ) {
+		$r               = seobulkkit_h1_promote( $content, $h1_text, $find_text );
+		$content         = $r['content'];
+		$content_changed = $r['changed'];
+	} elseif ( $action === 'rename-h1' ) {
+		$r               = seobulkkit_h1_rename( $content, $h1_text, $find_text );
+		$content         = $r['content'];
+		$content_changed = $r['changed'];
+	} elseif ( $action === 'to-paragraph' ) {
+		$r               = seobulkkit_h1_convert_to_p( $content );
+		$content         = $r['content'];
+		$content_changed = $r['changed'];
+	}
+
+	if ( $content_changed > 0 ) {
+		wp_update_post( array(
+			'ID'           => $post_id,
+			'post_content' => $content,
+		) );
+	}
+
+	// Elementor heading widgets cannot render <p>, so:
+	// - fix-multiple with target=p  → Elementor widgets skipped, flagged in report
+	// - to-paragraph                → Elementor widgets skipped, flagged in report
+	// - fix-multiple with target=h2 → Elementor widgets updated normally
+	// - promote-to-h1               → Elementor widgets updated normally
+	// - rename-h1                   → Elementor widgets updated normally
+	$elementor_changed = 0;
+	$elementor_skipped = false;
+
+	$needs_elementor_p = ( $action === 'to-paragraph' ) ||
+	                     ( $action === 'fix-multiple' && $target_tag === 'p' );
+
+	if ( $needs_elementor_p ) {
+		// Cannot convert Elementor heading widget to <p>. Check if the page has
+		// any Elementor H1 heading widgets so we can warn in the report.
+		$el_raw = get_post_meta( $post_id, '_elementor_data', true );
+		if ( $el_raw && strlen( $el_raw ) > 10 ) {
+			// Quick check: does the data actually contain an H1 heading widget?
+			if ( strpos( $el_raw, '"header_size":"h1"' ) !== false || strpos( $el_raw, '"header_size": "h1"' ) !== false ) {
+				$elementor_skipped = true;
+			}
+		}
+	} elseif ( in_array( $action, array( 'fix-multiple', 'promote-to-h1', 'rename-h1' ), true ) ) {
+		$elementor_changed = seobulkkit_h1_update_elementor( $post_id, $action, $h1_text, $target_tag, $find_text );
+	}
+
+	return array(
+		'content_changed'   => $content_changed,
+		'elementor_changed' => $elementor_changed,
+		'elementor_skipped' => $elementor_skipped,
+	);
+}
+
+/* ============================================================
+ * UPLOAD HANDLER
+ * ============================================================ */
+function seobulkkit_h1_handle_upload() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return 'You do not have permission to do this.';
+	}
+	if ( ! isset( $_POST['seobulkkit_h1_upload_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['seobulkkit_h1_upload_nonce'] ) ), 'seobulkkit_h1_upload' ) ) {
+		return 'Security check failed. Please reload and try again.';
+	}
+	if ( empty( $_FILES['seobulkkit_h1_csv']['tmp_name'] ) ) {
+		return 'No file was uploaded.';
+	}
+
+	$name = isset( $_FILES['seobulkkit_h1_csv']['name'] ) ? sanitize_file_name( wp_unslash( $_FILES['seobulkkit_h1_csv']['name'] ) ) : 'import.csv';
+	if ( ! preg_match( '/\.(csv|xlsx)$/i', $name ) ) {
+		return 'Please upload a .csv or .xlsx file.';
+	}
+
+	$upload = seobulkkit_handle_csv_upload( 'seobulkkit_h1_csv' );
+	if ( is_wp_error( $upload ) ) {
+		return $upload->get_error_message();
+	}
+	$dest     = $upload['file'];
+	$dest_dir = dirname( $dest );
+
+	// Normalize line endings + strip BOM.
+	$raw = file_get_contents( $dest ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+	if ( $raw !== false ) {
+		$raw = preg_replace( '/^\xEF\xBB\xBF/', '', $raw );
+		$raw = str_replace( array( "\r\n", "\r" ), "\n", $raw );
+		file_put_contents( $dest, $raw ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+	}
+
+	$total      = 0;
+	$has_header = false;
+	$header_row = array();
+	$fh         = fopen( $dest, 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+	if ( $fh ) {
+		$first = fgetcsv( $fh );
+		if ( $first !== false ) {
+			if ( isset( $first[0] ) ) {
+				$first[0] = preg_replace( '/^\xEF\xBB\xBF/', '', $first[0] );
+			}
+			$cell0 = strtolower( trim( isset( $first[0] ) ? $first[0] : '' ) );
+			if ( strpos( $cell0, 'http' ) !== 0 && strpos( $cell0, '/' ) !== 0 ) {
+				$has_header = true;
+				$header_row = $first;
+			} else {
+				$total++;
+			}
+		}
+		while ( fgetcsv( $fh ) !== false ) {
+			$total++;
+		}
+		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	if ( $total < 1 ) {
+		wp_delete_file( $dest );
+		return 'The CSV appears to be empty.';
+	}
+
+	if ( $has_header && $header_row ) {
+		$found = false;
+		foreach ( $header_row as $cell ) {
+			if ( strpos( strtolower( trim( $cell ) ), 'action' ) !== false ) {
+				$found = true;
+				break;
+			}
+		}
+		if ( ! $found ) {
+			wp_delete_file( $dest );
+			return 'There is nothing to update in H1 Fixer — this file has no "Action" column. Please add the correct file or check the sample file.';
+		}
+	}
+
+	$batch = isset( $_POST['seobulkkit_h1_batch'] ) ? max( 1, (int) $_POST['seobulkkit_h1_batch'] ) : SEOBULKKIT_H1_DEFAULT_BATCH;
+
+	$report = trailingslashit( $dest_dir ) . 'h1-report-' . time() . '.csv';
+	$rh     = fopen( $report, 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+	if ( $rh ) {
+		fwrite( $rh, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+		fputcsv( $rh, array( 'Page URL', 'Action', 'H1 Text', 'Post ID', 'Post Title', 'Content Changes', 'Elementor Changes', 'Edit Link', 'Status' ) );
+		fclose( $rh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	update_option( SEOBULKKIT_H1_OPTION_KEY, array(
+		'file'       => $dest,
+		'report'     => $report,
+		'has_header' => $has_header,
+		'total'      => $total,
+		'offset'     => 0,
+		'updated'    => 0,
+		'skipped'    => 0,
+		'not_found'  => array(),
+		'batch'      => $batch,
+		'started'    => time(),
+		'done'       => false,
+	), false );
+
+	return true;
+}
+
+/* ============================================================
+ * AJAX: PROCESS ONE BATCH
+ * ============================================================ */
+add_action( 'wp_ajax_' . SEOBULKKIT_H1_AJAX_ACTION, function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_send_json_error( 'permission' );
+	}
+	check_ajax_referer( 'seobulkkit_h1_batch', 'nonce' );
+
+	$job = get_option( SEOBULKKIT_H1_OPTION_KEY );
+	if ( ! $job || empty( $job['file'] ) || ! file_exists( $job['file'] ) ) {
+		wp_send_json_error( 'no-job' );
+	}
+	if ( ! empty( $job['done'] ) ) {
+		wp_send_json_success( seobulkkit_h1_progress_payload( $job ) );
+	}
+
+	$batch_size  = max( 1, (int) $job['batch'] );
+	$start_index = (int) $job['offset'];
+	$skip_header = ! empty( $job['has_header'] );
+
+	$fh = fopen( $job['file'], 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+	if ( ! $fh ) {
+		wp_send_json_error( 'open-fail' );
+	}
+	if ( $skip_header ) {
+		fgetcsv( $fh );
+	}
+
+	$row_index = 0;
+	while ( $row_index < $start_index && fgetcsv( $fh ) !== false ) {
+		$row_index++;
+	}
+
+	$processed = 0;
+	$rh        = ! empty( $job['report'] ) ? fopen( $job['report'], 'a' ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+	$batch_log = array(); // per-row log for this batch, sent back to the browser for the live console.
+
+	$valid_actions = array( 'fix-multiple', 'add-h1', 'promote-to-h1', 'rename-h1', 'to-paragraph' );
+
+	while ( $processed < $batch_size && ( $row = fgetcsv( $fh ) ) !== false ) {
+		$row_index++;
+		$processed++;
+
+		$url        = isset( $row[0] ) ? trim( $row[0] ) : '';
+		$action     = isset( $row[1] ) ? strtolower( trim( $row[1] ) ) : '';
+		$h1_text    = isset( $row[2] ) ? trim( $row[2] ) : '';
+		$col3       = isset( $row[3] ) ? trim( $row[3] ) : '';
+
+		// Col 3 is "Find Text" for promote-to-h1 and rename-h1;
+		// it stays as "Convert To" (h2/p) for fix-multiple.
+		if ( $action === 'fix-multiple' ) {
+			$convert_to = strtolower( $col3 );
+			$convert_to = ( $convert_to === 'p' || $convert_to === 'paragraph' ) ? 'p' : 'h2';
+			$find_text  = '';
+		} else {
+			$find_text  = $col3;
+			$convert_to = 'h2';
+		}
+
+		if ( $url === '' ) {
+			$job['skipped']++;
+			if ( $rh ) {
+				fputcsv( $rh, array( $url, $action, $h1_text, '-', '-', 0, 0, '-', 'Skipped: empty URL' ) );
+			}
+			$batch_log[] = array( 'url' => '(blank)', 'status' => 'skipped', 'msg' => 'Empty URL' );
+			continue;
+		}
+
+		if ( ! in_array( $action, $valid_actions, true ) ) {
+			$job['skipped']++;
+			if ( $rh ) {
+				fputcsv( $rh, array( $url, $action, $h1_text, '-', '-', 0, 0, '-', 'Skipped: unknown action "' . $action . '"' ) );
+			}
+			$batch_log[] = array( 'url' => $url, 'status' => 'skipped', 'msg' => 'Unknown action "' . $action . '"' );
+			continue;
+		}
+
+		if ( in_array( $action, array( 'add-h1', 'promote-to-h1', 'rename-h1' ), true ) && $h1_text === '' ) {
+			$job['skipped']++;
+			if ( $rh ) {
+				fputcsv( $rh, array( $url, $action, $h1_text, '-', '-', 0, 0, '-', 'Skipped: H1 Text column is required for ' . $action ) );
+			}
+			$batch_log[] = array( 'url' => $url, 'status' => 'skipped', 'msg' => 'H1 Text column is required for ' . $action );
+			continue;
+		}
+
+		$obj = seobulkkit_meta_resolve_url( $url );
+		if ( ! $obj || $obj['type'] !== 'post' ) {
+			$job['not_found'][] = $url;
+			if ( $rh ) {
+				fputcsv( $rh, array( $url, $action, $h1_text, '-', '-', 0, 0, '-', 'Not matched: URL could not be resolved to a post' ) );
+			}
+			$batch_log[] = array( 'url' => $url, 'status' => 'not_found', 'msg' => 'URL could not be resolved to a post' );
+			continue;
+		}
+
+		$post_id    = $obj['id'];
+		$post_title = seobulkkit_csv_title( get_the_title( $post_id ) );
+		$edit_link  = admin_url( 'post.php?post=' . $post_id . '&action=edit' );
+
+		$result = seobulkkit_h1_apply_to_post( $post_id, $action, $h1_text, $convert_to, $find_text );
+
+		$total_changes = $result['content_changed'] + $result['elementor_changed'];
+
+		if ( $total_changes > 0 ) {
+			$job['updated']++;
+			$status = 'Updated: ' . $result['content_changed'] . ' content change(s), ' . $result['elementor_changed'] . ' Elementor change(s)';
+			if ( ! empty( $result['elementor_skipped'] ) ) {
+				$status .= '. NOTE: Elementor heading widgets on this page were NOT converted to <p> — Elementor headings cannot render as paragraph tags. Edit those headings manually in Elementor and set tag to a text widget.';
+			}
+		} else {
+			$job['skipped']++;
+			$status = 'No changes: heading pattern not found in content or Elementor data';
+			if ( ! empty( $result['elementor_skipped'] ) ) {
+				$status .= '. NOTE: page has Elementor data — H1 headings inside Elementor widgets cannot be converted to <p> by this tool; update them manually in Elementor.';
+			}
+		}
+
+		if ( $rh ) {
+			fputcsv( $rh, array(
+				$url,
+				$action,
+				$h1_text,
+				$post_id,
+				$post_title,
+				$result['content_changed'],
+				$result['elementor_changed'],
+				$edit_link,
+				$status,
+			) );
+		}
+
+		$h1_status = $action . ( $h1_text !== '' ? ( ' → "' . seobulkkit_console_snip( $h1_text, 50 ) . '"' ) : '' ) . ' | ' . $status;
+		$batch_log[] = array(
+			'url'    => $url,
+			'status' => ( $total_changes > 0 ) ? 'updated' : 'skipped',
+			'msg'    => $h1_status,
+		);
+	}
+
+	if ( $rh ) {
+		fclose( $rh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+	fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+
+	$job['offset'] = $row_index;
+	if ( $row_index >= (int) $job['total'] ) {
+		$job['done'] = true;
+		seobulkkit_clear_page_caches();
+	}
+
+	update_option( SEOBULKKIT_H1_OPTION_KEY, $job, false );
+
+	$payload         = seobulkkit_h1_progress_payload( $job );
+	$payload['rows'] = $batch_log;
+	wp_send_json_success( $payload );
+} );
+
+function seobulkkit_h1_progress_payload( $job ) {
+	$total = max( 1, (int) $job['total'] );
+	return array(
+		'total'     => (int) $job['total'],
+		'offset'    => (int) $job['offset'],
+		'updated'   => (int) $job['updated'],
+		'skipped'   => (int) $job['skipped'],
+		'not_found' => array_values( $job['not_found'] ),
+		'percent'   => min( 100, round( ( (int) $job['offset'] / $total ) * 100 ) ),
+		'done'      => ! empty( $job['done'] ),
+	);
+}
+
+/* ============================================================
+ * RESET / CLEAR JOB
+ * ============================================================ */
+function seobulkkit_h1_clear_job() {
+	$job = get_option( SEOBULKKIT_H1_OPTION_KEY );
+	if ( $job && ! empty( $job['file'] ) && file_exists( $job['file'] ) ) {
+		wp_delete_file( $job['file'] );
+	}
+	if ( $job && ! empty( $job['report'] ) && file_exists( $job['report'] ) ) {
+		wp_delete_file( $job['report'] );
+	}
+	delete_option( SEOBULKKIT_H1_OPTION_KEY );
+}
+
+/* ============================================================
+ * DOWNLOAD REPORT
+ * ============================================================ */
+add_action( 'admin_post_seobulkkit_h1_download_report', function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Permission denied.' );
+	}
+	check_admin_referer( 'seobulkkit_h1_download' );
+
+	$job = get_option( SEOBULKKIT_H1_OPTION_KEY );
+	if ( ! $job || empty( $job['report'] ) || ! file_exists( $job['report'] ) ) {
+		wp_die( 'No report available yet. Load a CSV and run the import first.' );
+	}
+
+	while ( ob_get_level() ) {
+		ob_end_clean();
+	}
+	nocache_headers();
+	header( 'Content-Type: text/csv; charset=utf-8' );
+	$_domain = wp_parse_url( home_url(), PHP_URL_HOST );
+	header( 'Content-Disposition: attachment; filename="' . $_domain . '-H1_Fix_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
+	$_csv_data = rtrim( file_get_contents( $job['report'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+	header( 'Content-Length: ' . strlen( $_csv_data ) );
+	echo $_csv_data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	exit;
+} );
+
+/* ============================================================
+ * ADMIN PAGE
+ * ============================================================ */
+function seobulkkit_h1_render_admin_page() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+
+	$notice = '';
+
+	if ( isset( $_POST['seobulkkit_h1_reset'] ) && check_admin_referer( 'seobulkkit_h1_reset', 'seobulkkit_h1_reset_nonce' ) ) {
+		seobulkkit_h1_clear_job();
+		$notice = '<div class="notice notice-info"><p>Previous job cleared.</p></div>';
+	}
+
+	if ( isset( $_POST['seobulkkit_h1_do_upload'] ) ) {
+		$result = seobulkkit_h1_handle_upload();
+		if ( $result === true ) {
+			$notice = '<div class="notice notice-success"><p>CSV loaded. Click Start or Auto-Run below.</p></div>';
+		} else {
+			$notice = '<div class="notice notice-error"><p>' . esc_html( $result ) . '</p></div>';
+		}
+	}
+
+	$job         = get_option( SEOBULKKIT_H1_OPTION_KEY );
+	$has_job     = $job && ! empty( $job['file'] ) && file_exists( $job['file'] );
+	$batch_nonce = wp_create_nonce( 'seobulkkit_h1_batch' );
+	?>
+	<?php echo wp_kses_post( $notice ); ?>
+
+	<div style="background:#fff;border:1px solid #ccd0d4;padding:14px 18px;margin:14px 0;border-radius:4px;max-width:900px;">
+		<strong>Supported editors:</strong> Classic Editor, Gutenberg (block editor), Elementor.
+		<br><span style="color:#666;font-size:13px;">H1 changes are written directly to <code>post_content</code> (Classic / Gutenberg) and to Elementor&rsquo;s <code>_elementor_data</code> heading widgets simultaneously. Clear page caches after the run.</span>
+	</div>
+
+	<h2>Step 1: Upload CSV</h2>
+	<p style="color:#666;">Column order: <strong>Page URL, Action, H1 Text, Find Text / Convert To</strong>. Valid actions: <code>fix-multiple</code> &bull; <code>to-paragraph</code> &bull; <code>add-h1</code> &bull; <code>rename-h1</code> &bull; <code>promote-to-h1</code>. A header row is auto-detected.<br>
+	<strong>Col 4</strong> (optional): for <code>fix-multiple</code> enter <code>h2</code> or <code>p</code>; for <code>promote-to-h1</code> enter the existing H2 text to find; for <code>rename-h1</code> enter the current H1 text to match. Leave blank to apply to the first match found.</p>
+	<form method="post" enctype="multipart/form-data">
+		<?php wp_nonce_field( 'seobulkkit_h1_upload', 'seobulkkit_h1_upload_nonce' ); ?>
+		<input type="file" name="seobulkkit_h1_csv" accept=".csv,.xlsx" required>
+		<label style="margin-left:14px;">Batch size:
+			<input type="number" name="seobulkkit_h1_batch" value="<?php echo esc_attr( $has_job ? (int) $job['batch'] : SEOBULKKIT_H1_DEFAULT_BATCH ); ?>" min="1" max="50" style="width:70px;">
+		</label>
+		<button type="submit" name="seobulkkit_h1_do_upload" value="1" class="button button-secondary">Load File</button>
+		<p style="color:#888;font-size:12px;margin-top:6px;">Keep batch size small (3&ndash;5) on Elementor-heavy sites to avoid timeouts during JSON processing.</p>
+	</form>
+
+	<?php if ( $has_job ) : ?>
+		<hr>
+		<h2>Step 2: Run H1 Fixer</h2>
+		<p>
+			Total rows: <strong><?php echo (int) $job['total']; ?></strong> |
+			Processed: <strong id="seobulkkit-h1-offset"><?php echo (int) $job['offset']; ?></strong> |
+			Updated: <strong id="seobulkkit-h1-updated"><?php echo (int) $job['updated']; ?></strong> |
+			Skipped: <strong id="seobulkkit-h1-skipped"><?php echo (int) $job['skipped']; ?></strong> |
+			Not matched: <strong id="seobulkkit-h1-nf"><?php echo count( $job['not_found'] ); ?></strong>
+		</p>
+
+		<div style="background:#e5e5e5;border-radius:4px;height:22px;width:100%;max-width:640px;overflow:hidden;margin:10px 0;">
+			<div id="seobulkkit-h1-bar" style="height:100%;width:<?php echo (int) ( $job['total'] ? round( ( $job['offset'] / max( 1, $job['total'] ) ) * 100 ) : 0 ); ?>%;background:#2271b1;transition:width .3s;"></div>
+		</div>
+
+		<p>
+			<button id="seobulkkit-h1-step" class="button button-secondary">Process One Batch</button>
+			<button id="seobulkkit-h1-auto" class="button button-primary">Auto-Run</button>
+			<button id="seobulkkit-h1-pause" class="button" style="display:none;">Pause</button>
+			<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_h1_download_report' ), 'seobulkkit_h1_download' ) ); ?>" class="button">Download Report (CSV)</a>
+		</p>
+		<p id="seobulkkit-h1-status" style="font-weight:600;color:#2271b1;"></p>
+		<?php seobulkkit_print_console_block( 'h1' ); ?>
+
+		<div id="seobulkkit-h1-complete" style="display:none;background:#edfaef;border:1px solid #46b450;padding:14px 18px;border-radius:4px;margin-top:14px;">
+			<h3 style="margin-top:0;">H1 Fixer complete</h3>
+			<p id="seobulkkit-h1-summary"></p>
+			<p><a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_h1_download_report' ), 'seobulkkit_h1_download' ) ); ?>" class="button button-primary">Download Report (CSV)</a></p>
+			<div id="seobulkkit-h1-nf-wrap" style="display:none;">
+				<p><strong>URLs that could not be matched:</strong></p>
+				<textarea id="seobulkkit-h1-nf-list" readonly style="width:100%;max-width:640px;height:120px;font-family:monospace;font-size:12px;"></textarea>
+			</div>
+		</div>
+
+		<hr>
+		<form method="post" onsubmit="return confirm('Clear the current job and delete the uploaded CSV?');">
+			<?php wp_nonce_field( 'seobulkkit_h1_reset', 'seobulkkit_h1_reset_nonce' ); ?>
+			<button type="submit" name="seobulkkit_h1_reset" value="1" class="button">Reset / Clear Job</button>
+		</form>
+	<?php endif; ?>
+
+	<?php if ( $has_job ) : ?>
+	<?php
+	wp_register_script( 'seobulkkit-h1-batch', false, array(), '1.0.0', true );
+	wp_enqueue_script( 'seobulkkit-h1-batch' );
+	wp_localize_script( 'seobulkkit-h1-batch', 'seobulkkitH1Data', array(
+		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+		'nonce'   => $batch_nonce,
+		'action'  => SEOBULKKIT_H1_AJAX_ACTION,
+	) );
+	$seobulkkit_h1_inline_js = <<<'JS'
+	(function () {
+		var d       = seobulkkitH1Data;
+		var auto    = false;
+		var DELAY   = 500;
+		var stepBtn  = document.getElementById('seobulkkit-h1-step');
+		var autoBtn  = document.getElementById('seobulkkit-h1-auto');
+		var pauseBtn = document.getElementById('seobulkkit-h1-pause');
+		var status   = document.getElementById('seobulkkit-h1-status');
+		var con      = seobulkkitConsole('seobulkkit-h1-console', 'seobulkkit-h1-elapsed');
+
+		function setStatus(t){ status.textContent = t; }
+
+		function runBatch() {
+			setStatus('Processing...');
+			var body = new URLSearchParams();
+			body.append('action', d.action);
+			body.append('nonce',  d.nonce);
+			fetch(d.ajaxUrl, { method:'POST', credentials:'same-origin', body: body })
+			.then(function(r){ return r.json(); })
+			.then(function(res){
+				if (!res || !res.success) {
+					setStatus('Error: ' + (res && res.data ? res.data : 'unknown') + '. Try again.');
+					auto = false; pauseBtn.style.display = 'none';
+					return;
+				}
+				var p = res.data;
+				document.getElementById('seobulkkit-h1-offset').textContent  = p.offset;
+				document.getElementById('seobulkkit-h1-updated').textContent = p.updated;
+				document.getElementById('seobulkkit-h1-skipped').textContent = p.skipped;
+				document.getElementById('seobulkkit-h1-nf').textContent      = p.not_found.length;
+				document.getElementById('seobulkkit-h1-bar').style.width     = p.percent + '%';
+				con.log(p.rows);
+				if (p.done) { finish(p); return; }
+				setStatus(p.offset + ' / ' + p.total + ' processed.');
+				if (auto) { setTimeout(runBatch, DELAY); }
+			})
+			.catch(function(){
+				setStatus('Network error. Click Process One Batch to resume.');
+				auto = false; pauseBtn.style.display = 'none';
+			});
+		}
+
+		function finish(p) {
+			auto = false;
+			pauseBtn.style.display = 'none';
+			autoBtn.disabled = true;
+			stepBtn.disabled = true;
+			setStatus('Done.');
+			con.done('Done.');
+			document.getElementById('seobulkkit-h1-complete').style.display = 'block';
+			document.getElementById('seobulkkit-h1-summary').textContent =
+				'Updated ' + p.updated + ' page(s). Skipped ' + p.skipped + '. Could not match ' + p.not_found.length + ' URL(s).';
+			if (p.not_found.length) {
+				document.getElementById('seobulkkit-h1-nf-wrap').style.display = 'block';
+				document.getElementById('seobulkkit-h1-nf-list').value = p.not_found.join('\n');
+			}
+		}
+
+		stepBtn.addEventListener('click',  function(e){ e.preventDefault(); auto = false; pauseBtn.style.display = 'none'; runBatch(); });
+		autoBtn.addEventListener('click',  function(e){ e.preventDefault(); auto = true;  pauseBtn.style.display = 'inline-block'; runBatch(); });
+		pauseBtn.addEventListener('click', function(e){ e.preventDefault(); auto = false; pauseBtn.style.display = 'none'; setStatus('Paused.'); });
+
+		auto = true;
+		pauseBtn.style.display = 'inline-block';
+		setStatus('Auto-running. Keep this tab open. Click Pause to stop.');
+		setTimeout(runBatch, 400);
+	})();
+JS;
+	wp_add_inline_script( 'seobulkkit-h1-batch', $seobulkkit_h1_inline_js );
+	endif;
+}
+
+/* =====================================================================
+ * SEO META TAB EXTENSION: Noindex + Sitemap Exclude columns
+ * =====================================================================
+ * The SEO Meta tab already resolves URLs and writes to every active SEO
+ * plugin. This extension hooks into the SAME batch AJAX handler and
+ * processes two additional optional columns in the CSV:
+ *
+ *   Col 4 (index 3): Noindex   — "yes" / "1" / "true" to set noindex
+ *   Col 5 (index 4): Exclude from Sitemap — "yes" / "1" / "true"
+ *
+ * Because the meta tab reads columns by index, old 3-column CSVs keep
+ * working unchanged. New 5-column CSVs get the extra fields processed
+ * automatically inside the existing batch loop via the filter below.
+ * ===================================================================== */
+
+/**
+ * Normalize a truthy string value from a CSV cell.
+ */
+function seobulkkit_meta_is_truthy( $val ) {
+	$v = strtolower( trim( (string) $val ) );
+	return in_array( $v, array( 'yes', '1', 'true', 'on', 'x' ), true );
+}
+
+/**
+ * Write noindex and sitemap-exclude flags to every active SEO plugin.
+ *
+ * @param string $type     'post' or 'term'
+ * @param int    $id       Post ID or Term ID
+ * @param string $taxonomy Taxonomy name (term only)
+ * @param bool   $noindex
+ * @param bool   $exclude_sitemap
+ */
+function seobulkkit_meta_write_visibility( $type, $id, $taxonomy, $noindex, $exclude_sitemap ) {
+	if ( ! $noindex && ! $exclude_sitemap ) {
+		return;
+	}
+
+	if ( $type === 'post' ) {
+		// ----- Yoast SEO -----
+		if ( defined( 'WPSEO_VERSION' ) || class_exists( 'WPSEO_Options' ) ) {
+			if ( $noindex ) {
+				update_post_meta( $id, '_yoast_wpseo_meta-robots-noindex', '1' );
+			}
+			if ( $exclude_sitemap ) {
+				update_post_meta( $id, '_yoast_wpseo_sitemap-include', 'never' );
+			}
+		}
+
+		// ----- Rank Math -----
+		if ( class_exists( 'RankMath' ) ) {
+			if ( $noindex ) {
+				$robots = get_post_meta( $id, 'rank_math_robots', true );
+				if ( ! is_array( $robots ) ) {
+					$robots = array();
+				}
+				if ( ! in_array( 'noindex', $robots, true ) ) {
+					$robots[] = 'noindex';
+				}
+				update_post_meta( $id, 'rank_math_robots', $robots );
+			}
+			if ( $exclude_sitemap ) {
+				update_post_meta( $id, 'rank_math_sitemap_exclude', 'on' );
+			}
+		}
+
+		// ----- SEOPress -----
+		if ( defined( 'SEOPRESS_VERSION' ) ) {
+			if ( $noindex ) {
+				update_post_meta( $id, '_seopress_robots_index', 'yes' );
+			}
+			if ( $exclude_sitemap ) {
+				update_post_meta( $id, '_seopress_xml_sitemap_exclude', 'yes' );
+			}
+		}
+
+		// ----- All in One SEO -----
+		if ( class_exists( '\\AIOSEO\\Plugin\\Common\\Models\\Post' ) ) {
+			try {
+				$ap = \AIOSEO\Plugin\Common\Models\Post::getPost( $id );
+				if ( $ap ) {
+					$ap->post_id = $id;
+					if ( $noindex ) {
+						$ap->robots_noindex = true;
+					}
+					if ( $exclude_sitemap ) {
+						$ap->sitemap_exclude = true;
+					}
+					$ap->save();
+				}
+			} catch ( \Throwable $e ) {
+				if ( $noindex ) {
+					update_post_meta( $id, '_aioseo_robots_noindex', true );
+				}
+			}
+		}
+
+		// ----- SmartCrawl -----
+		if ( seobulkkit_meta_smartcrawl_active() ) {
+			if ( $noindex ) {
+				update_post_meta( $id, '_wds_meta-robots-noindex', '1' );
+			}
+		}
+
+		// ----- The SEO Framework -----
+		if ( seobulkkit_meta_tsf_active() ) {
+			if ( $noindex ) {
+				update_post_meta( $id, '_genesis_noindex', '1' );
+			}
+		}
+
+		// ----- SiteSEO -----
+		if ( seobulkkit_meta_siteseo_active() ) {
+			if ( $noindex ) {
+				update_post_meta( $id, '_siteseo_robots_index', 'yes' );
+			}
+			if ( $exclude_sitemap ) {
+				update_post_meta( $id, '_siteseo_xml_sitemap_exclude', 'yes' );
+			}
+		}
+
+	} else {
+		// Term-level visibility.
+
+		// ----- Yoast SEO -----
+		if ( defined( 'WPSEO_VERSION' ) || class_exists( 'WPSEO_Options' ) ) {
+			$tax_meta = get_option( 'wpseo_taxonomy_meta', array() );
+			if ( ! is_array( $tax_meta ) ) {
+				$tax_meta = array();
+			}
+			if ( ! isset( $tax_meta[ $taxonomy ][ $id ] ) ) {
+				$tax_meta[ $taxonomy ][ $id ] = array();
+			}
+			if ( $noindex ) {
+				$tax_meta[ $taxonomy ][ $id ]['wpseo_noindex'] = 'noindex';
+			}
+			update_option( 'wpseo_taxonomy_meta', $tax_meta );
+		}
+
+		// ----- Rank Math -----
+		if ( class_exists( 'RankMath' ) ) {
+			if ( $noindex ) {
+				$robots = get_term_meta( $id, 'rank_math_robots', true );
+				if ( ! is_array( $robots ) ) {
+					$robots = array();
+				}
+				if ( ! in_array( 'noindex', $robots, true ) ) {
+					$robots[] = 'noindex';
+				}
+				update_term_meta( $id, 'rank_math_robots', $robots );
+			}
+			if ( $exclude_sitemap ) {
+				update_term_meta( $id, 'rank_math_sitemap_exclude', 'on' );
+			}
+		}
+
+		// ----- SEOPress -----
+		if ( defined( 'SEOPRESS_VERSION' ) ) {
+			if ( $noindex ) {
+				update_term_meta( $id, '_seopress_robots_index', 'yes' );
+			}
+			if ( $exclude_sitemap ) {
+				update_term_meta( $id, '_seopress_xml_sitemap_exclude', 'yes' );
+			}
+		}
+
+		// ----- SiteSEO -----
+		if ( seobulkkit_meta_siteseo_active() ) {
+			if ( $noindex ) {
+				update_term_meta( $id, '_siteseo_robots_index', 'yes' );
+			}
+			if ( $exclude_sitemap ) {
+				update_term_meta( $id, '_siteseo_xml_sitemap_exclude', 'yes' );
+			}
+		}
+	}
+}
+
+/* ============================================================
+ * HOOK INTO THE EXISTING META BATCH AJAX
+ * We use an action fired just before wp_send_json_success so we
+ * can read the extra columns from the CSV row being processed.
+ *
+ * The cleanest way without forking the batch loop is to filter
+ * the row data as it is processed. We store extra column values
+ * in a transient keyed to the row offset and read them here.
+ *
+ * Simpler approach: patch the AJAX handler directly via the
+ * existing wp_ajax action by adding a secondary action that
+ * reads columns 3 and 4 from the current job's CSV alongside
+ * the main loop. We do this by extending the option stored for
+ * the job and re-reading the file in sync.
+ *
+ * Because modifying the main loop is fragile, we instead
+ * expose a SECOND mini-ajax action that the same JS can call
+ * after the main batch if the job has extra columns.
+ * ============================================================ */
+
+// Flag the job as having extra columns during upload.
+add_filter( 'seobulkkit_meta_job_after_upload', function ( $job, $dest ) {
+	// Peek at the first data row to detect extra columns.
+	$fh = fopen( $dest, 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+	if ( $fh ) {
+		if ( ! empty( $job['has_header'] ) ) {
+			fgetcsv( $fh );
+		}
+		$first = fgetcsv( $fh );
+		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		if ( $first && ( isset( $first[3] ) || isset( $first[4] ) ) ) {
+			$job['has_visibility_cols'] = true;
+		}
+	}
+	return $job;
+}, 10, 2 );
+
+/**
+ * Separate AJAX action to apply noindex / sitemap-exclude from the
+ * extended CSV columns. Called by JS after every main-batch response
+ * when the job has visibility columns. Reads the same file offset
+ * that the main batch just finished processing.
+ */
+add_action( 'wp_ajax_seobulkkit_meta_visibility_batch', function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_send_json_error( 'permission' );
+	}
+	check_ajax_referer( 'seobulkkit_meta_batch', 'nonce' );
+
+	$job = get_option( SEOBULKKIT_META_OPTION_KEY );
+	if ( ! $job || empty( $job['file'] ) || ! file_exists( $job['file'] ) || empty( $job['has_visibility_cols'] ) ) {
+		wp_send_json_success( array( 'processed' => 0 ) );
+	}
+
+	// The visibility batch mirrors the most recently completed main batch.
+	// We read from (offset - batch) to offset.
+	$end   = (int) $job['offset'];
+	$start = max( 0, $end - (int) $job['batch'] );
+	$skip  = ! empty( $job['has_header'] );
+
+	$fh = fopen( $job['file'], 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+	if ( ! $fh ) {
+		wp_send_json_success( array( 'processed' => 0 ) );
+	}
+	if ( $skip ) {
+		fgetcsv( $fh );
+	}
+
+	$idx = 0;
+	while ( $idx < $start && fgetcsv( $fh ) !== false ) {
+		$idx++;
+	}
+
+	$processed = 0;
+	while ( $idx < $end && ( $row = fgetcsv( $fh ) ) !== false ) {
+		$idx++;
+		$url             = isset( $row[0] ) ? trim( $row[0] ) : '';
+		$noindex_val     = isset( $row[3] ) ? $row[3] : '';
+		$sitemap_val     = isset( $row[4] ) ? $row[4] : '';
+
+		$noindex         = seobulkkit_meta_is_truthy( $noindex_val );
+		$exclude_sitemap = seobulkkit_meta_is_truthy( $sitemap_val );
+
+		// Skip rows with no visibility changes requested.
+		if ( $url === '' || ( ! $noindex && ! $exclude_sitemap ) ) {
+			continue;
+		}
+
+		$obj = seobulkkit_meta_resolve_url( $url );
+		if ( ! $obj ) {
+			continue;
+		}
+
+		seobulkkit_meta_write_visibility(
+			$obj['type'],
+			$obj['id'],
+			isset( $obj['taxonomy'] ) ? $obj['taxonomy'] : null,
+			$noindex,
+			$exclude_sitemap
+		);
+		$processed++;
+	}
+
+	fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	wp_send_json_success( array( 'processed' => $processed ) );
+} );
