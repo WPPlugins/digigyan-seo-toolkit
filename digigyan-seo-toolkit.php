@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.9
+ * Version:     1.6.10
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.9' );
+define( 'SEOBULKKIT_VERSION', '1.6.10' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -395,7 +395,7 @@ function seobulkkit_print_console_block( $id ) {
 	$elapsed_id  = 'seobulkkit-' . $id . '-elapsed';
 	echo '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:14px 0 4px;max-width:900px;">';
 	echo '<p style="font-weight:600;margin:0;">Live progress <span id="' . esc_attr( $elapsed_id ) . '" style="font-weight:400;color:#666;margin-left:8px;"></span></p>';
-	echo '<button type="button" class="button button-small" onclick="seobulkkitCopyConsole(' . wp_json_encode( $console_id ) . ', this)">Copy log</button>';
+	echo '<button type="button" class="button button-small" onclick="seobulkkitCopyConsole(' . esc_attr( wp_json_encode( $console_id ) ) . ', this)">Copy log</button>';
 	echo '</div>';
 	echo '<div id="' . esc_attr( $console_id ) . '" style="background:#1e1e1e;color:#d4d4d4;font-family:Consolas,Menlo,monospace;font-size:12px;line-height:1.6;padding:12px 14px;border-radius:6px;max-width:900px;height:260px;overflow-y:auto;white-space:pre-wrap;"></div>';
 }
@@ -2527,6 +2527,9 @@ function seobulkkit_alt_update_elementor_data( $base_filename, $alt_text, &$old_
 
 		if ( $changed > 0 ) {
 			$json = wp_json_encode( $data );
+			if ( ! $json ) {
+				continue; // encoding failed — skip rather than corrupt the stored data
+			}
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk operation; deliberate direct write.
 			$wpdb->update(
 				$wpdb->postmeta,

@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.9
+Stable tag: 1.6.10
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -108,6 +108,10 @@ No. The plugin is entirely admin-only.
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.10 =
+* Fix: Copy log button now works correctly on all tabs — the console ID was being placed inside a double-quoted HTML attribute without escaping, causing an "Unexpected end of input" JavaScript error on click.
+* Fix: Alt text Elementor update now skips saving if JSON re-encoding fails, preventing accidental data corruption on large pages.
 
 = 1.6.9 =
 * Fix: Report download filenames now match the tab names exactly: Alt_Text_Update_Status, Canonical_Update_Status, Schema_Update_Status, H1_Fix_Status.
