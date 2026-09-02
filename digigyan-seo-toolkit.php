@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.8
+ * Version:     1.6.9
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.8' );
+define( 'SEOBULKKIT_VERSION', '1.6.9' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -2168,7 +2168,7 @@ add_action( 'admin_post_seobulkkit_meta_download_report', function () {
 	nocache_headers();
 	header( 'Content-Type: text/csv; charset=utf-8' );
 	$_domain = wp_parse_url( home_url(), PHP_URL_HOST );
-	header( 'Content-Disposition: attachment; filename="' . $_domain . '-SEO_Changes_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
+	header( 'Content-Disposition: attachment; filename="' . $_domain . '-SEO_Meta_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
 	$_csv_data = rtrim( file_get_contents( $job['report'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 	header( 'Content-Length: ' . strlen( $_csv_data ) );
 	echo $_csv_data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
@@ -3399,7 +3399,7 @@ add_action( 'admin_post_seobulkkit_alt_download_report', function () {
 	nocache_headers();
 	header( 'Content-Type: text/csv; charset=utf-8' );
 	$_domain = wp_parse_url( home_url(), PHP_URL_HOST );
-	header( 'Content-Disposition: attachment; filename="' . $_domain . '-ALT_Text_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
+	header( 'Content-Disposition: attachment; filename="' . $_domain . '-Alt_Text_Update_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
 	$_csv_data = rtrim( file_get_contents( $job['report'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 	header( 'Content-Length: ' . strlen( $_csv_data ) );
 	echo $_csv_data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
@@ -4013,7 +4013,7 @@ function seobulkkit_lnk_postmeta_replace_one( $post_id, $old_url, $new_url ) {
 	foreach ( $rows as $row ) {
 		$new_value = seobulkkit_lnk_replace_in_meta_value( $row->meta_value, $old_url, $new_url );
 		if ( $new_value !== $row->meta_value ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- bulk batch update by meta_id (primary key); meta_value here is the SET column, not a WHERE filter.
 			$wpdb->update(
 				$wpdb->postmeta,
 				array( 'meta_value' => $new_value ),
@@ -4081,10 +4081,12 @@ function seobulkkit_lnk_sitewide_wp_options( $old_url, $new_url, &$count ) {
 			"SELECT option_name, option_value FROM {$wpdb->options}
 			 WHERE option_name NOT LIKE %s
 			   AND option_name NOT LIKE %s
+			   AND option_name NOT LIKE %s
 			   AND option_value LIKE %s
 			 LIMIT 500",
 			'_transient_%',
 			'_site_transient_%',
+			'seobulkkit_%',
 			'%' . $wpdb->esc_like( $seed ) . '%'
 		)
 	);
@@ -4543,7 +4545,7 @@ add_action( 'admin_post_seobulkkit_lnk_download_report', function () {
 	nocache_headers();
 	header( 'Content-Type: text/csv; charset=utf-8' );
 	$_domain = wp_parse_url( home_url(), PHP_URL_HOST );
-	header( 'Content-Disposition: attachment; filename="' . $_domain . '-Link_Fix_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
+	header( 'Content-Disposition: attachment; filename="' . $_domain . '-Link_Replace_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
 	$_csv_data = rtrim( file_get_contents( $job['report'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 	header( 'Content-Length: ' . strlen( $_csv_data ) );
 	echo $_csv_data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
@@ -5294,7 +5296,7 @@ add_action( 'admin_post_seobulkkit_anchor_download_report', function () {
 	nocache_headers();
 	header( 'Content-Type: text/csv; charset=utf-8' );
 	$_domain = wp_parse_url( home_url(), PHP_URL_HOST );
-	header( 'Content-Disposition: attachment; filename="' . $_domain . '-Anchor_Fix_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
+	header( 'Content-Disposition: attachment; filename="' . $_domain . '-Anchor_Text_Fixer_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
 	$_csv_data = rtrim( file_get_contents( $job['report'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 	header( 'Content-Length: ' . strlen( $_csv_data ) );
 	echo $_csv_data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
@@ -6387,7 +6389,7 @@ add_action( 'admin_post_seobulkkit_fnr_download_report', function () {
 	nocache_headers();
 	header( 'Content-Type: text/csv; charset=utf-8' );
 	$_domain = wp_parse_url( home_url(), PHP_URL_HOST );
-	header( 'Content-Disposition: attachment; filename="' . $_domain . '-FNR_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
+	header( 'Content-Disposition: attachment; filename="' . $_domain . '-Find_Replace_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
 	$_csv_data = rtrim( file_get_contents( $job['report'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 	header( 'Content-Length: ' . strlen( $_csv_data ) );
 	echo $_csv_data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
@@ -6831,7 +6833,7 @@ add_action( 'admin_post_seobulkkit_canonical_download_report', function () {
 	nocache_headers();
 	header( 'Content-Type: text/csv; charset=utf-8' );
 	$_domain = wp_parse_url( home_url(), PHP_URL_HOST );
-	header( 'Content-Disposition: attachment; filename="' . $_domain . '-Canonical_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
+	header( 'Content-Disposition: attachment; filename="' . $_domain . '-Canonical_Update_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
 	$_csv_data = rtrim( file_get_contents( $job['report'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 	header( 'Content-Length: ' . strlen( $_csv_data ) );
 	echo $_csv_data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
@@ -7510,7 +7512,7 @@ add_action( 'admin_post_seobulkkit_schema_download_report', function () {
 	nocache_headers();
 	header( 'Content-Type: text/csv; charset=utf-8' );
 	$_domain = wp_parse_url( home_url(), PHP_URL_HOST );
-	header( 'Content-Disposition: attachment; filename="' . $_domain . '-Schema_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
+	header( 'Content-Disposition: attachment; filename="' . $_domain . '-Schema_Update_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
 	$_csv_data = rtrim( file_get_contents( $job['report'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 	header( 'Content-Length: ' . strlen( $_csv_data ) );
 	echo $_csv_data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped

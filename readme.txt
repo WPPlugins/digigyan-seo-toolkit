@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.8
+Stable tag: 1.6.9
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -108,6 +108,11 @@ No. The plugin is entirely admin-only.
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.9 =
+* Fix: Report download filenames now match the tab names exactly: Alt_Text_Update_Status, Canonical_Update_Status, Schema_Update_Status, H1_Fix_Status.
+* Fix: Suppressed a false-positive PHPCS SlowDBQuery warning on the Link Replace batch update query (meta_value is the SET column, not a WHERE filter).
+* Fix: Link Replace site-wide search now excludes the plugin's own stored options (seobulkkit_%) so it can never overwrite its own job data.
 
 = 1.6.8 =
 * Fix: Link Replace now also swaps the Elementor attachment ID (`"id"` field) when replacing an image URL — Elementor uses the ID (not the URL) to render images, so without this fix the old image kept showing even though the URL was updated in the database.
