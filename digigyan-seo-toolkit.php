@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.7
+ * Version:     1.6.8
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.7' );
+define( 'SEOBULKKIT_VERSION', '1.6.8' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -3755,6 +3755,22 @@ function seobulkkit_lnk_elementor_one( $post_id, $old_url, $action, $new_url, &$
 			}
 			$c   = 0;
 			$val = seobulkkit_lnk_raw_swap( $r->meta_value, $old_url, $action, $new_url, $c );
+
+			// Elementor ignores the "url" field when rendering images — it looks up
+			// the attachment by "id". After replacing the URL string, also swap the
+			// numeric attachment ID so Elementor actually fetches the new image.
+			if ( $action === 'replace' && $new_url !== '' && $c > 0 ) {
+				$old_att_id = seobulkkit_lnk_attachment_id_from_url( $old_url );
+				$new_att_id = seobulkkit_lnk_attachment_id_from_url( $new_url );
+				if ( $old_att_id && $new_att_id && $old_att_id !== $new_att_id ) {
+					$val = str_replace(
+						array( '"id":' . $old_att_id, '"id": ' . $old_att_id ),
+						array( '"id":' . $new_att_id, '"id": ' . $new_att_id ),
+						$val
+					);
+				}
+			}
+
 			if ( $c > 0 && $val !== $r->meta_value ) {
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- bulk batch update of a single row by meta_id (primary key); not a meta_value lookup, and caching would return stale results.
 				$wpdb->update( $wpdb->postmeta, array( 'meta_value' => $val ), array( 'meta_id' => $r->meta_id ), array( '%s' ), array( '%d' ) );

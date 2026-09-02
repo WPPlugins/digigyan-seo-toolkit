@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.7
+Stable tag: 1.6.8
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -108,6 +108,9 @@ No. The plugin is entirely admin-only.
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.8 =
+* Fix: Link Replace now also swaps the Elementor attachment ID (`"id"` field) when replacing an image URL — Elementor uses the ID (not the URL) to render images, so without this fix the old image kept showing even though the URL was updated in the database.
 
 = 1.6.7 =
 * Improved: Link Replace now also searches and replaces URLs in `wp_options` (theme mods, widget data, and plugin settings) when running site-wide.
