@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.10
+ * Version:     1.6.11
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.10' );
+define( 'SEOBULKKIT_VERSION', '1.6.11' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -71,6 +71,15 @@ add_action( 'admin_post_seobulkkit_dismiss_review', function () {
 	wp_safe_redirect( wp_get_referer() ?: admin_url() );
 	exit;
 } );
+
+/* ============================================================
+ * FRONT-END ALT TEXT ENFORCEMENT
+ * Hooks on template_redirect to start an output buffer that patches
+ * any <img alt=""> tags whose attachment has a non-empty alt meta.
+ * Handles themes (e.g. GrandTour) that build img tags manually and
+ * hardcode alt="" instead of reading _wp_attachment_image_alt.
+ * ============================================================ */
+add_action( 'template_redirect', 'seobulkkit_alt_frontend_buffer_start', 0 );
 
 /* ============================================================
  * SINGLE TABBED ADMIN PAGE (top-level menu: Digigyan SEO Toolkit)
@@ -2456,6 +2465,89 @@ function seobulkkit_alt_query_attached_file( $stem, $ext ) {
 			'%' . $wpdb->esc_like( $stem ) . '%' . $wpdb->esc_like( '.' . $ext )
 		)
 	);
+}
+
+/* ============================================================
+ * 3b. FRONT-END ALT ENFORCEMENT: buffer + callback + per-request cache
+ * ============================================================ */
+
+/**
+ * Start an output buffer on every front-end request so we can patch
+ * <img alt=""> tags before the page is sent to the browser.
+ */
+function seobulkkit_alt_frontend_buffer_start() {
+	if ( is_admin() ) {
+		return;
+	}
+	ob_start( 'seobulkkit_alt_frontend_fix_output' );
+}
+
+/**
+ * Output-buffer callback: replace alt="" with the attachment's stored alt text.
+ * Runs once on the complete HTML output of every front-end page.
+ *
+ * @param string $html Full page HTML.
+ * @return string Modified HTML.
+ */
+function seobulkkit_alt_frontend_fix_output( $html ) {
+	// Match <img> tags that carry an explicit, empty alt attribute.
+	return preg_replace_callback(
+		'/<img\b(?=[^>]*\balt="")[^>]+>/i',
+		'seobulkkit_alt_frontend_fix_img_tag',
+		$html
+	);
+}
+
+/** Per-request cache: URL string -> alt text string (empty string = no alt found). */
+$seobulkkit_alt_url_cache = array();
+
+/**
+ * Regex callback: given one <img> tag with alt="", look up the correct alt text
+ * from the attachment meta and return the patched tag (or the original if none found).
+ *
+ * @param array $matches preg_replace_callback matches; $matches[0] is the full img tag.
+ * @return string
+ */
+function seobulkkit_alt_frontend_fix_img_tag( $matches ) {
+	global $seobulkkit_alt_url_cache;
+	$tag = $matches[0];
+
+	// Prefer data-src (lazy-load placeholder); fall back to src.
+	if ( preg_match( '/\bdata-src=["\']([^"\']+)["\']/', $tag, $m ) ) {
+		$url = $m[1];
+	} elseif ( preg_match( '/\bsrc=["\']([^"\']+)["\']/', $tag, $m ) ) {
+		$url = $m[1];
+		// Skip SVG data-URI placeholders inserted by lazy-load scripts.
+		if ( strncmp( $url, 'data:', 5 ) === 0 ) {
+			return $tag;
+		}
+	} else {
+		return $tag;
+	}
+
+	// Only process local /wp-content/uploads/ images.
+	if ( strpos( $url, '/wp-content/uploads/' ) === false ) {
+		return $tag;
+	}
+
+	// Cache lookup: one DB query per unique URL per request.
+	if ( ! array_key_exists( $url, $seobulkkit_alt_url_cache ) ) {
+		$attachment_id = seobulkkit_alt_find_attachment_id_by_url( $url );
+		if ( $attachment_id ) {
+			$alt = (string) get_post_meta( $attachment_id, '_wp_attachment_image_alt', true );
+		} else {
+			$alt = '';
+		}
+		$seobulkkit_alt_url_cache[ $url ] = $alt;
+	}
+
+	$alt = $seobulkkit_alt_url_cache[ $url ];
+	if ( '' === $alt ) {
+		return $tag;
+	}
+
+	// Replace only the first occurrence of alt="" in this tag.
+	return preg_replace( '/\balt=""/', 'alt="' . esc_attr( $alt ) . '"', $tag, 1 );
 }
 
 /* ============================================================

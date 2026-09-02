@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.10
+Stable tag: 1.6.11
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -99,7 +99,7 @@ Yes. Processing is batched (5 rows per batch by default) with pause/resume suppo
 Yes. The Alt Text and Link Replace tools handle Elementor page data, header/footer, and global widget templates.
 
 = Does it add any output to the public site? =
-No. The plugin is entirely admin-only.
+The plugin uses a lightweight front-end output buffer to enforce alt text on themes that hardcode alt="" instead of reading the Media Library alt field. No markup or scripts are added — only existing alt="" attributes are patched with the correct value from the database.
 
 == Screenshots ==
 
@@ -108,6 +108,9 @@ No. The plugin is entirely admin-only.
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.11 =
+* Fix: Alt text now appears correctly on the front-end even when a theme (such as GrandTour) builds img tags manually and hardcodes alt="" instead of reading the Media Library alt field. A lightweight output buffer patches alt="" to the correct value from _wp_attachment_image_alt at render time.
 
 = 1.6.10 =
 * Fix: Copy log button now works correctly on all tabs — the console ID was being placed inside a double-quoted HTML attribute without escaping, causing an "Unexpected end of input" JavaScript error on click.
