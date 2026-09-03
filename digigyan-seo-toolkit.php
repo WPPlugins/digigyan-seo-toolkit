@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.12
+ * Version:     1.6.13
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.12' );
+define( 'SEOBULKKIT_VERSION', '1.6.13' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -176,7 +176,7 @@ function seobulkkit_admin_enqueue_assets( $hook ) {
 /** Returns the dashboard layout CSS string (no <style> tags). */
 function seobulkkit_get_dashboard_css() {
 	return <<<'CSS'
-	.sbk-wrap { max-width: 1180px; margin-right: 20px; }
+	.sbk-wrap { width: 100%; box-sizing: border-box; padding-right: 20px; }
 	.sbk-header { display: flex; align-items: center; gap: 14px; margin: 14px 0 18px; }
 	.sbk-header-icon { font-size: 34px; width: 34px; height: 34px; color: #2271b1; }
 	.sbk-header h1 { margin: 0; padding: 0; font-size: 23px; line-height: 1.3; }
@@ -416,7 +416,7 @@ function seobulkkit_tab_help( $active ) {
 	$sample = function ( $action ) {
 		return esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=' . $action ), 'seobulkkit_sample' ) );
 	};
-	echo '<div style="background:#fff;border:1px solid #ccd0d4;border-left:4px solid #2271b1;padding:14px 20px;margin:0 0 32px;border-radius:4px;max-width:900px;">';
+	echo '<div style="background:#fff;border:1px solid #ccd0d4;border-left:4px solid #2271b1;padding:14px 20px;margin:0 0 32px;border-radius:4px;">';
 
 	if ( $active === 'alt' ) {
 		echo '<h2 style="margin-top:0;">Alt Text &ndash; how it works</h2>';
@@ -4454,12 +4454,22 @@ add_action( 'wp_ajax_' . SEOBULKKIT_LNK_AJAX_ACTION, function () {
 		$old_url  = isset( $row[ $io ] ) ? trim( $row[ $io ] ) : '';
 		$new_raw  = isset( $row[ $in ] ) ? trim( $row[ $in ] ) : '';
 
-		if ( $page_url === '' || $old_url === '' ) {
+		// Missing current URL — always skip.
+		if ( $old_url === '' ) {
+			$job['skipped']++;
+			if ( $rh ) {
+				fputcsv( $rh, array( '(blank)', $new_raw, 'Skipped', '-', '-', '-', '-', '-', 'Missing current URL' ) );
+			}
+			$batch_log[] = array( 'url' => '(blank)', 'status' => 'skipped', 'msg' => 'Missing current URL' );
+			continue;
+		}
+		// Missing page URL — only required when scope is page-specific.
+		if ( $job['scope'] === 'page' && $page_url === '' ) {
 			$job['skipped']++;
 			if ( $rh ) {
 				fputcsv( $rh, array( $old_url, $new_raw, 'Skipped', '-', '-', '-', '-', '-', 'Missing page URL or broken link' ) );
 			}
-			$batch_log[] = array( 'url' => ( $old_url ? $old_url : '(blank)' ), 'status' => 'skipped', 'msg' => 'Missing page URL or broken link' );
+			$batch_log[] = array( 'url' => $old_url, 'status' => 'skipped', 'msg' => 'Missing page URL or broken link' );
 			continue;
 		}
 
