@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.11
+Stable tag: 1.6.12
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -108,6 +108,9 @@ The plugin uses a lightweight front-end output buffer to enforce alt text on the
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.12 =
+* Fix: Link Replace now also replaces URLs stored in shortcode attributes (e.g. link="...url...") and other non-HTML quote-delimited occurrences in post content — previously only standard HTML <a href> anchors were matched, so URLs inside third-party booking or catalog shortcodes were silently skipped and reported as "not found".
 
 = 1.6.11 =
 * Fix: Alt text now appears correctly on the front-end even when a theme (such as GrandTour) builds img tags manually and hardcodes alt="" instead of reading the Media Library alt field. A lightweight output buffer patches alt="" to the correct value from _wp_attachment_image_alt at render time.

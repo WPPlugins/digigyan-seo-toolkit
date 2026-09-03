@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.11
+ * Version:     1.6.12
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.11' );
+define( 'SEOBULKKIT_VERSION', '1.6.12' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -3933,6 +3933,15 @@ function seobulkkit_lnk_sitewide_content( $old_url, $action, $new_url, &$count )
 	foreach ( $rows as $p ) {
 		$c   = 0;
 		$new = seobulkkit_lnk_process_html( $p->post_content, $old_url, $action, $new_url, $c );
+
+		// Fallback: catch URLs in shortcode attributes (e.g. link="...url..."),
+		// page-builder custom attributes, and any other quote-delimited occurrence
+		// that seobulkkit_lnk_process_html (which only targets <a href>) misses.
+		// seobulkkit_lnk_raw_swap is quote-boundary-anchored so it is safe on raw post_content.
+		$c_raw = 0;
+		$new   = seobulkkit_lnk_raw_swap( $new, $old_url, $action, $new_url, $c_raw );
+		$c    += $c_raw;
+
 		if ( $c > 0 && $new !== $p->post_content ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
 
@@ -4498,6 +4507,13 @@ add_action( 'wp_ajax_' . SEOBULKKIT_LNK_AJAX_ACTION, function () {
 			$post = get_post( $post_id );
 			if ( $post ) {
 				$new_content = seobulkkit_lnk_process_html( $post->post_content, $old_url, $action, $new_url, $content_changed );
+
+				// Fallback: catch URLs in shortcode attributes (e.g. link="...url...") that
+				// seobulkkit_lnk_process_html (which only targets <a href>) misses.
+				$c_raw       = 0;
+				$new_content = seobulkkit_lnk_raw_swap( $new_content, $old_url, $action, $new_url, $c_raw );
+				$content_changed += $c_raw;
+
 				if ( $content_changed > 0 && $new_content !== $post->post_content ) {
 					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
 
