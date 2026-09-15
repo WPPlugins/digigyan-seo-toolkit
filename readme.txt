@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.13
+Stable tag: 1.6.14
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -17,7 +17,7 @@ Nine SEO and content tools in one admin page: bulk-edit meta, alt text, links, H
 = SEO Meta Importer =
 Bulk-update the SEO **meta title** and **meta description** for any public URL on your site: pages, posts, category and tag pages, custom taxonomies, custom post types, and the static front page.
 
-Writes to whichever SEO plugin is active — **Yoast SEO, Rank Math, All in One SEO, SEOPress, SmartCrawl, and The SEO Framework** are all supported.
+Writes to whichever SEO plugin is active — **Yoast SEO, Rank Math, All in One SEO, SEOPress, SmartCrawl, The SEO Framework, and BeyondSEO** are all supported.
 
 **CSV columns:** URL, Meta Title, Meta Description
 
@@ -108,6 +108,9 @@ The plugin uses a lightweight front-end output buffer to enforce alt text on the
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.14 =
+* New: BeyondSEO (by rankingCoach) support added to SEO Meta, Canonical URL, and Noindex/Sitemap tools — title and description are written to BeyondSEO's custom database table (rankingcoach_metatags), canonical URL and noindex/sitemap-exclude flags are written to the matching BeyondSEO post meta keys. Custom post types (commercial, services, etc.) are supported automatically.
 
 = 1.6.13 =
 * Fix: Link Replace sitewide mode now works correctly when the Source URL column is left blank in the CSV — previously a blank Source URL caused every row to be silently skipped with "Missing page URL or broken link" before the search ran, so no URLs were ever replaced in sitewide runs with a blank Source URL column.

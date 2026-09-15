@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.13
+ * Version:     1.6.14
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.13' );
+define( 'SEOBULKKIT_VERSION', '1.6.14' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -521,7 +521,7 @@ function seobulkkit_tab_help( $active ) {
 
 	} elseif ( $active === 'canonical' ) {
 		echo '<h2 style="margin-top:0;">Canonical &ndash; how it works</h2>';
-		echo '<p>Bulk-set the canonical URL for any post or page. Upload a CSV where each row specifies a page and its canonical URL. The plugin writes to your active SEO plugin (Yoast, Rank Math, All in One SEO, or SEOPress).</p>';
+		echo '<p>Bulk-set the canonical URL for any post or page. Upload a CSV where each row specifies a page and its canonical URL. The plugin writes to your active SEO plugin (Yoast, Rank Math, All in One SEO, SEOPress, or BeyondSEO).</p>';
 		echo '<p style="margin-bottom:4px;"><strong>CSV columns, in order:</strong></p>';
 		echo '<ol style="margin-top:0;">';
 		echo '<li><strong>URL</strong> &ndash; the full URL of the page to update.</li>';
@@ -558,7 +558,7 @@ function seobulkkit_tab_help( $active ) {
 
 	} else {
 		echo '<h2 style="margin-top:0;">SEO Meta &ndash; how it works</h2>';
-		echo '<p>Bulk-update the SEO <strong>meta title</strong>, <strong>meta description</strong>, and <strong>focus keyword</strong> for any public URL: pages, posts, category and tag pages, custom taxonomies, custom post types, and the static front page. It writes to whichever SEO plugins are active (Yoast, Rank Math, All in One SEO, SEOPress, SmartCrawl, The SEO Framework, SiteSEO), so output stays consistent.</p>';
+		echo '<p>Bulk-update the SEO <strong>meta title</strong>, <strong>meta description</strong>, and <strong>focus keyword</strong> for any public URL: pages, posts, category and tag pages, custom taxonomies, custom post types, and the static front page. It writes to whichever SEO plugins are active (Yoast, Rank Math, All in One SEO, SEOPress, SmartCrawl, The SEO Framework, SiteSEO, BeyondSEO), so output stays consistent.</p>';
 		echo '<p style="margin-bottom:4px;"><strong>CSV columns, in order:</strong></p>';
 		echo '<ol style="margin-top:0;">';
 		echo '<li><strong>URL</strong> &ndash; the public URL of the page or term to update. http/https and www differences are handled.</li>';
@@ -877,6 +877,9 @@ function seobulkkit_meta_active_plugins() {
 	if ( seobulkkit_meta_siteseo_active() ) {
 		$plugins[] = 'SiteSEO';
 	}
+	if ( seobulkkit_meta_beyondseo_active() ) {
+		$plugins[] = 'BeyondSEO';
+	}
 	return $plugins;
 }
 
@@ -900,6 +903,11 @@ function seobulkkit_meta_tsf_active() {
 function seobulkkit_meta_siteseo_active() {
 	// SiteSEO defines SITESEO_VERSION in its init.php
 	return defined( 'SITESEO_VERSION' );
+}
+
+function seobulkkit_meta_beyondseo_active() {
+	// BeyondSEO (by rankingCoach) defines RANKINGCOACH_FILE in its main bootstrap file.
+	return defined( 'RANKINGCOACH_FILE' ) || class_exists( 'RankingCoach\\Inc\\Core\\Base\\BaseConstants' );
 }
 
 /* ============================================================
@@ -950,6 +958,14 @@ function seobulkkit_meta_get_existing_meta( $type, $id, $taxonomy = null ) {
 			$title = $pick( $title, get_post_meta( $id, '_siteseo_titles_title', true ) );
 			$desc  = $pick( $desc,  get_post_meta( $id, '_siteseo_titles_desc', true ) );
 			$kw    = $pick( $kw,    get_post_meta( $id, '_siteseo_analysis_target_kw', true ) );
+		}
+		// BeyondSEO — stores in custom table rankingcoach_metatags; the plugin's
+		// get_post_metadata filter resolves 'rankingcoach_seo_title' / 'rankingcoach_seo_description'
+		// from that table at read time, so get_post_meta() returns the correct value.
+		if ( seobulkkit_meta_beyondseo_active() ) {
+			$title = $pick( $title, get_post_meta( $id, 'rankingcoach_seo_title', true ) );
+			$desc  = $pick( $desc,  get_post_meta( $id, 'rankingcoach_seo_description', true ) );
+			$kw    = $pick( $kw,    get_post_meta( $id, 'rankingcoach_primary_keyword', true ) );
 		}
 		// AIOSEO
 		if ( ( $title === '' || $desc === '' ) && class_exists( '\\AIOSEO\\Plugin\\Common\\Models\\Post' ) ) {
@@ -1417,6 +1433,46 @@ function seobulkkit_meta_write_post_meta( $post_id, $title, $desc, $kw = '' ) {
 		}
 		if ( $kw !== '' ) {
 			update_post_meta( $post_id, '_siteseo_analysis_target_kw', trim( explode( ',', $kw )[0] ) );
+		}
+	}
+
+	// ----- BeyondSEO (custom table: {prefix}rankingcoach_metatags) -----
+	// BeyondSEO stores title/description/keywords in its own DB table, not wp_postmeta.
+	// Table schema: id, post_id, type ENUM('title','description','keywords',...), template TEXT
+	// Canonical, noindex, and sitemap-exclude ARE stored in wp_postmeta (see canonical/visibility writes).
+	if ( seobulkkit_meta_beyondseo_active() ) {
+		global $wpdb;
+		$bseo_table     = $wpdb->prefix . 'rankingcoach_metatags';
+		$bseo_table_esc = esc_sql( $bseo_table );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- existence check on BeyondSEO custom table.
+		$bseo_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $bseo_table ) ) === $bseo_table;
+		if ( $bseo_exists ) {
+			if ( $title !== '' ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- BeyondSEO stores titles in its own table.
+				$wpdb->query( $wpdb->prepare(
+					"INSERT INTO `{$bseo_table_esc}` (post_id, type, template) VALUES (%d, 'title', %s) ON DUPLICATE KEY UPDATE template = VALUES(template)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $bseo_table_esc is esc_sql()-wrapped.
+					(int) $post_id, $title
+				) );
+			}
+			if ( $desc !== '' ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- BeyondSEO stores descriptions in its own table.
+				$wpdb->query( $wpdb->prepare(
+					"INSERT INTO `{$bseo_table_esc}` (post_id, type, template) VALUES (%d, 'description', %s) ON DUPLICATE KEY UPDATE template = VALUES(template)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $bseo_table_esc is esc_sql()-wrapped.
+					(int) $post_id, $desc
+				) );
+			}
+			if ( $kw !== '' ) {
+				// BeyondSEO stores keywords as JSON: {"primaryKeyword":"...", "additionalKeywords":[...]}.
+				$kw_parts      = array_filter( array_map( 'trim', explode( ',', $kw ) ) );
+				$kw_primary    = array_shift( $kw_parts );
+				$kw_additional = array_values( $kw_parts );
+				$kw_json       = (string) wp_json_encode( array( 'primaryKeyword' => $kw_primary, 'additionalKeywords' => $kw_additional ) );
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- BeyondSEO stores keywords in its own table.
+				$wpdb->query( $wpdb->prepare(
+					"INSERT INTO `{$bseo_table_esc}` (post_id, type, template) VALUES (%d, 'keywords', %s) ON DUPLICATE KEY UPDATE template = VALUES(template)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $bseo_table_esc is esc_sql()-wrapped.
+					(int) $post_id, $kw_json
+				) );
+			}
 		}
 	}
 }
@@ -6850,6 +6906,8 @@ add_action( 'wp_ajax_' . SEOBULKKIT_CANONICAL_AJAX_ACTION, function () {
 		$seo_plugin = 'aioseo';
 	} elseif ( defined( 'SEOPRESS_VERSION' ) ) {
 		$seo_plugin = 'seopress';
+	} elseif ( seobulkkit_meta_beyondseo_active() ) {
+		$seo_plugin = 'beyondseo';
 	}
 
 	while ( $processed < $batch_size && ( $row = fgetcsv( $fh ) ) !== false ) {
@@ -6888,21 +6946,25 @@ add_action( 'wp_ajax_' . SEOBULKKIT_CANONICAL_AJAX_ACTION, function () {
 			$old_canon = (string) get_post_meta( $post_id, '_aioseo_canonical_url', true );
 		} elseif ( $seo_plugin === 'seopress' ) {
 			$old_canon = (string) get_post_meta( $post_id, '_seopress_robots_canonical', true );
+		} elseif ( $seo_plugin === 'beyondseo' ) {
+			$old_canon = (string) get_post_meta( $post_id, 'rankingcoach_canonical_url', true );
 		}
 
 		// Write new canonical.
 		if ( $canon === '' ) {
 			// Blank = clear existing canonical.
-			if ( $seo_plugin === 'yoast' )    { delete_post_meta( $post_id, '_yoast_wpseo_canonical' ); }
+			if ( $seo_plugin === 'yoast' )       { delete_post_meta( $post_id, '_yoast_wpseo_canonical' ); }
 			elseif ( $seo_plugin === 'rankmath' ) { delete_post_meta( $post_id, 'rank_math_canonical_url' ); }
 			elseif ( $seo_plugin === 'aioseo' )   { delete_post_meta( $post_id, '_aioseo_canonical_url' ); }
 			elseif ( $seo_plugin === 'seopress' ) { delete_post_meta( $post_id, '_seopress_robots_canonical' ); }
+			elseif ( $seo_plugin === 'beyondseo' ) { delete_post_meta( $post_id, 'rankingcoach_canonical_url' ); }
 			$status = $seo_plugin ? 'Cleared' : 'No SEO plugin detected — canonical not written';
 		} else {
-			if ( $seo_plugin === 'yoast' )    { update_post_meta( $post_id, '_yoast_wpseo_canonical', $canon ); }
+			if ( $seo_plugin === 'yoast' )       { update_post_meta( $post_id, '_yoast_wpseo_canonical', $canon ); }
 			elseif ( $seo_plugin === 'rankmath' ) { update_post_meta( $post_id, 'rank_math_canonical_url', $canon ); }
 			elseif ( $seo_plugin === 'aioseo' )   { update_post_meta( $post_id, '_aioseo_canonical_url', $canon ); }
 			elseif ( $seo_plugin === 'seopress' ) { update_post_meta( $post_id, '_seopress_robots_canonical', $canon ); }
+			elseif ( $seo_plugin === 'beyondseo' ) { update_post_meta( $post_id, 'rankingcoach_canonical_url', $canon ); }
 			$status = $seo_plugin ? 'Updated' : 'No SEO plugin detected — canonical not written';
 		}
 
@@ -9087,6 +9149,16 @@ function seobulkkit_meta_write_visibility( $type, $id, $taxonomy, $noindex, $exc
 			}
 			if ( $exclude_sitemap ) {
 				update_post_meta( $id, '_siteseo_xml_sitemap_exclude', 'yes' );
+			}
+		}
+
+		// ----- BeyondSEO -----
+		if ( seobulkkit_meta_beyondseo_active() ) {
+			if ( $noindex ) {
+				update_post_meta( $id, 'rankingcoach_noindex_for_page', '1' );
+			}
+			if ( $exclude_sitemap ) {
+				update_post_meta( $id, 'rankingcoach_exclude_sitemap_for_page', '1' );
 			}
 		}
 
