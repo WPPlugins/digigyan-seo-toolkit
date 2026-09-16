@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.14
+ * Version:     1.6.15
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.14' );
+define( 'SEOBULKKIT_VERSION', '1.6.15' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -959,13 +959,31 @@ function seobulkkit_meta_get_existing_meta( $type, $id, $taxonomy = null ) {
 			$desc  = $pick( $desc,  get_post_meta( $id, '_siteseo_titles_desc', true ) );
 			$kw    = $pick( $kw,    get_post_meta( $id, '_siteseo_analysis_target_kw', true ) );
 		}
-		// BeyondSEO — stores in custom table rankingcoach_metatags; the plugin's
-		// get_post_metadata filter resolves 'rankingcoach_seo_title' / 'rankingcoach_seo_description'
-		// from that table at read time, so get_post_meta() returns the correct value.
+		// BeyondSEO — query the custom table directly; get_post_meta() cannot be used
+		// here because BeyondSEO's filterPostMetadata hook (which bridges that meta key
+		// to the custom table) only fires when BeyondSEO's module is fully initialized,
+		// and that does not happen during the plugin's AJAX batch context.
 		if ( seobulkkit_meta_beyondseo_active() ) {
-			$title = $pick( $title, get_post_meta( $id, 'rankingcoach_seo_title', true ) );
-			$desc  = $pick( $desc,  get_post_meta( $id, 'rankingcoach_seo_description', true ) );
-			$kw    = $pick( $kw,    get_post_meta( $id, 'rankingcoach_primary_keyword', true ) );
+			global $wpdb;
+			$bseo_tbl     = $wpdb->prefix . 'rankingcoach_metatags';
+			$bseo_tbl_esc = esc_sql( $bseo_tbl );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- BeyondSEO stores meta in its own table; direct read is required.
+			$bseo_rows = $wpdb->get_results( $wpdb->prepare(
+				"SELECT type, template FROM `{$bseo_tbl_esc}` WHERE post_id = %d AND type IN ('title','description','keywords')", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $bseo_tbl_esc is esc_sql()-wrapped.
+				$id
+			) );
+			if ( $bseo_rows ) {
+				$bseo_map = array();
+				foreach ( $bseo_rows as $bseo_row ) {
+					$bseo_map[ $bseo_row->type ] = $bseo_row->template;
+				}
+				$title = $pick( $title, $bseo_map['title'] ?? '' );
+				$desc  = $pick( $desc,  $bseo_map['description'] ?? '' );
+				if ( isset( $bseo_map['keywords'] ) ) {
+					$bseo_kw = json_decode( $bseo_map['keywords'], true );
+					$kw      = $pick( $kw, is_array( $bseo_kw ) ? ( $bseo_kw['primaryKeyword'] ?? '' ) : '' );
+				}
+			}
 		}
 		// AIOSEO
 		if ( ( $title === '' || $desc === '' ) && class_exists( '\\AIOSEO\\Plugin\\Common\\Models\\Post' ) ) {
@@ -1444,35 +1462,53 @@ function seobulkkit_meta_write_post_meta( $post_id, $title, $desc, $kw = '' ) {
 		global $wpdb;
 		$bseo_table     = $wpdb->prefix . 'rankingcoach_metatags';
 		$bseo_table_esc = esc_sql( $bseo_table );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- existence check on BeyondSEO custom table.
-		$bseo_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $bseo_table ) ) === $bseo_table;
-		if ( $bseo_exists ) {
-			if ( $title !== '' ) {
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- BeyondSEO stores titles in its own table.
-				$wpdb->query( $wpdb->prepare(
-					"INSERT INTO `{$bseo_table_esc}` (post_id, type, template) VALUES (%d, 'title', %s) ON DUPLICATE KEY UPDATE template = VALUES(template)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $bseo_table_esc is esc_sql()-wrapped.
-					(int) $post_id, $title
-				) );
+
+		/**
+		 * Upsert one row into rankingcoach_metatags.
+		 * Uses SELECT + UPDATE/INSERT to avoid raw ON DUPLICATE KEY SQL
+		 * (more portable and plays well with $wpdb's prepared-statement layer).
+		 *
+		 * @param int    $pid      Post ID.
+		 * @param string $type     Row type ('title', 'description', 'keywords').
+		 * @param string $template Value to store.
+		 */
+		$bseo_upsert = function( $pid, $type, $template ) use ( $wpdb, $bseo_table, $bseo_table_esc ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- BeyondSEO stores meta in its own table.
+			$exists = $wpdb->get_var( $wpdb->prepare(
+				"SELECT id FROM `{$bseo_table_esc}` WHERE post_id = %d AND type = %s LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $bseo_table_esc is esc_sql()-wrapped.
+				(int) $pid, $type
+			) );
+			if ( $exists ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- BeyondSEO stores meta in its own table.
+				$wpdb->update(
+					$bseo_table,
+					array( 'template' => $template ),
+					array( 'post_id' => (int) $pid, 'type' => $type ),
+					array( '%s' ),
+					array( '%d', '%s' )
+				);
+			} else {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- BeyondSEO stores meta in its own table.
+				$wpdb->insert(
+					$bseo_table,
+					array( 'post_id' => (int) $pid, 'type' => $type, 'template' => $template ),
+					array( '%d', '%s', '%s' )
+				);
 			}
-			if ( $desc !== '' ) {
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- BeyondSEO stores descriptions in its own table.
-				$wpdb->query( $wpdb->prepare(
-					"INSERT INTO `{$bseo_table_esc}` (post_id, type, template) VALUES (%d, 'description', %s) ON DUPLICATE KEY UPDATE template = VALUES(template)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $bseo_table_esc is esc_sql()-wrapped.
-					(int) $post_id, $desc
-				) );
-			}
-			if ( $kw !== '' ) {
-				// BeyondSEO stores keywords as JSON: {"primaryKeyword":"...", "additionalKeywords":[...]}.
-				$kw_parts      = array_filter( array_map( 'trim', explode( ',', $kw ) ) );
-				$kw_primary    = array_shift( $kw_parts );
-				$kw_additional = array_values( $kw_parts );
-				$kw_json       = (string) wp_json_encode( array( 'primaryKeyword' => $kw_primary, 'additionalKeywords' => $kw_additional ) );
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- BeyondSEO stores keywords in its own table.
-				$wpdb->query( $wpdb->prepare(
-					"INSERT INTO `{$bseo_table_esc}` (post_id, type, template) VALUES (%d, 'keywords', %s) ON DUPLICATE KEY UPDATE template = VALUES(template)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $bseo_table_esc is esc_sql()-wrapped.
-					(int) $post_id, $kw_json
-				) );
-			}
+		};
+
+		if ( $title !== '' ) {
+			$bseo_upsert( $post_id, 'title', $title );
+		}
+		if ( $desc !== '' ) {
+			$bseo_upsert( $post_id, 'description', $desc );
+		}
+		if ( $kw !== '' ) {
+			$kw_parts      = array_filter( array_map( 'trim', explode( ',', $kw ) ) );
+			$kw_primary    = array_shift( $kw_parts );
+			$kw_additional = array_values( $kw_parts );
+			$kw_json       = (string) wp_json_encode( array( 'primaryKeyword' => $kw_primary, 'additionalKeywords' => $kw_additional ) );
+			$bseo_upsert( $post_id, 'keywords', $kw_json );
 		}
 	}
 }

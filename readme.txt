@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.14
+Stable tag: 1.6.15
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -108,6 +108,10 @@ The plugin uses a lightweight front-end output buffer to enforce alt text on the
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.15 =
+* Fix: BeyondSEO SEO title and description now read correctly from the rankingcoach_metatags custom table — old values no longer show as empty in the report (BeyondSEO's hook does not fire in AJAX context, so now read via direct DB query).
+* Fix: BeyondSEO SEO title, description, and keywords now save correctly — replaced raw INSERT...ON DUPLICATE KEY UPDATE SQL with reliable SELECT + wpdb::update/insert calls.
 
 = 1.6.14 =
 * New: BeyondSEO (by rankingCoach) support added to SEO Meta, Canonical URL, and Noindex/Sitemap tools — title and description are written to BeyondSEO's custom database table (rankingcoach_metatags), canonical URL and noindex/sitemap-exclude flags are written to the matching BeyondSEO post meta keys. Custom post types (commercial, services, etc.) are supported automatically.
