@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.19
+Stable tag: 1.6.20
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -108,6 +108,10 @@ The plugin uses a lightweight front-end output buffer to enforce alt text on the
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.20 =
+* Fix: URL resolver now also tries get_page_by_path() with the full hierarchical path across all post types (handles child pages and CPTs with parent-slug rewrite prefixes), plus a last-resort slug search across all non-internal post types regardless of public registration.
+* Fix: Find & Replace now works on taxonomy term archive pages — when a URL resolves to a taxonomy term, the tool reads and updates the term description instead of reporting not found.
 
 = 1.6.19 =
 * Fix: URL resolver now includes custom post types registered with publicly_queryable => true (not just public => true) — CPTs that are accessible on the frontend but hidden from admin menus/searches are now resolved correctly in all tools (Find & Replace, Link Replace, SEO Meta, etc.).

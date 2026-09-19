@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.19
+ * Version:     1.6.20
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.19' );
+define( 'SEOBULKKIT_VERSION', '1.6.20' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -1122,6 +1122,26 @@ function seobulkkit_meta_resolve_url( $raw_url ) {
 		}
 	}
 
+	// (b1b) Hierarchical path lookup — handles child pages (/parent/child/) and
+	// hierarchical CPTs. Tries get_page_by_path() with the FULL path for every
+	// registered post type so /area/atlantic-seaboard/ resolves whether it is a
+	// child page or a CPT post with a parent-slug rewrite prefix.
+	if ( strpos( $path_only, '/' ) !== false ) {
+		$all_types = get_post_types( array(), 'names' );
+		$skip_internal = array( 'revision', 'nav_menu_item', 'custom_css', 'customize_changeset',
+			'oembed_cache', 'user_request', 'wp_block', 'wp_template', 'wp_template_part',
+			'wp_global_styles', 'wp_navigation', 'attachment' );
+		foreach ( $all_types as $pt ) {
+			if ( in_array( $pt, $skip_internal, true ) ) {
+				continue;
+			}
+			$hier_post = get_page_by_path( $path_only, OBJECT, $pt );
+			if ( $hier_post && in_array( $hier_post->post_status, array( 'publish', 'private' ), true ) ) {
+				return array( 'type' => 'post', 'id' => (int) $hier_post->ID, 'taxonomy' => null );
+			}
+		}
+	}
+
 	// (b2) Fallback: url_to_postid() misses many custom post types because their
 	// rewrite rules are not registered at the time the resolver runs (e.g. CPTs
 	// built by page builders, WPCode snippets, or plugins without flush).
@@ -1196,6 +1216,29 @@ function seobulkkit_meta_resolve_url( $raw_url ) {
 			}
 		}
 	}
+	// (b4) Last-resort DB query: search ALL non-internal post types regardless of
+	// public/publicly_queryable registration. Catches CPTs with public => false AND
+	// publicly_queryable => false that still have accessible front-end URLs (e.g.
+	// registered by a theme or plugin that sets its own rewrite rules manually).
+	if ( ! isset( $cpt_fallback ) && ! empty( $slug ) ) {
+		global $wpdb;
+		$skip_types   = array( 'revision', 'nav_menu_item', 'custom_css', 'customize_changeset',
+			'oembed_cache', 'user_request', 'wp_block', 'wp_template', 'wp_template_part',
+			'wp_global_styles', 'wp_navigation', 'attachment' );
+		$skip_ph      = implode( ', ', array_fill( 0, count( $skip_types ), '%s' ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$any_post = $wpdb->get_row(
+			$wpdb->prepare(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"SELECT ID FROM {$wpdb->posts} WHERE post_name = %s AND post_status = 'publish' AND post_type NOT IN ( {$skip_ph} ) LIMIT 1",
+				array_merge( array( $slug ), $skip_types )
+			)
+		);
+		if ( $any_post ) {
+			$cpt_fallback = array( 'type' => 'post', 'id' => (int) $any_post->ID, 'taxonomy' => null );
+		}
+	}
+
 	// (c) Taxonomy terms (category, tag, product_cat, and any other public taxonomy).
 	// Checked BEFORE the CPT fallback so /product-category/beer/ resolves to the
 	// taxonomy term even when a product with slug "beer" also exists.
@@ -6440,12 +6483,59 @@ add_action( 'wp_ajax_' . SEOBULKKIT_FNR_AJAX_ACTION, function () {
 		}
 
 		$obj = seobulkkit_meta_resolve_url( $url );
-		if ( ! $obj || $obj['type'] !== 'post' ) {
+		if ( ! $obj ) {
 			$job['not_found'][] = $url;
 			if ( $rh ) {
-				fputcsv( $rh, array( $url, '-', '-', $link_mode ? $old_url : $find, $link_mode ? $new_url : $replace, 0, 0, '-', 'Not matched: URL could not be resolved to a post' ) );
+				fputcsv( $rh, array( $url, '-', '-', $link_mode ? $old_url : $find, $link_mode ? $new_url : $replace, 0, 0, '-', 'Not matched: URL could not be resolved to a post or taxonomy term' ) );
 			}
-			$batch_log[] = array( 'url' => $url, 'status' => 'not_found', 'msg' => 'URL could not be resolved to a post' );
+			$batch_log[] = array( 'url' => $url, 'status' => 'not_found', 'msg' => 'URL could not be resolved to a post or taxonomy term' );
+			continue;
+		}
+
+		// Taxonomy term archive — content lives in term_taxonomy.description.
+		if ( $obj['type'] === 'term' ) {
+			$term = get_term( $obj['id'], $obj['taxonomy'] );
+			if ( ! $term || is_wp_error( $term ) ) {
+				$job['not_found'][] = $url;
+				if ( $rh ) {
+					fputcsv( $rh, array( $url, '-', '-', $link_mode ? $old_url : $find, $link_mode ? $new_url : $replace, 0, 0, '-', 'Not matched: taxonomy term not found' ) );
+				}
+				$batch_log[] = array( 'url' => $url, 'status' => 'not_found', 'msg' => 'Taxonomy term not found' );
+				continue;
+			}
+			$term_title = seobulkkit_csv_title( $term->name );
+			$term_desc  = $term->description;
+			$term_changes = 0;
+			if ( $link_mode ) {
+				$escaped_old  = preg_quote( $old_url, '/' );
+				$new_term_desc = preg_replace_callback(
+					'/href=["\']' . $escaped_old . '["\']/',
+					function ( $m ) use ( $new_url ) {
+						return 'href="' . esc_url( $new_url ) . '"';
+					},
+					$term_desc,
+					-1,
+					$term_changes
+				);
+			} else {
+				$new_term_desc = seobulkkit_fnr_replace( $find, $replace, $term_desc, $case_sens, $term_changes );
+				if ( $term_changes > 0 && $new_term_desc === $term_desc ) {
+					$term_changes = 0;
+				}
+			}
+			if ( $term_changes > 0 && $new_term_desc !== $term_desc ) {
+				wp_update_term( $obj['id'], $obj['taxonomy'], array( 'description' => $new_term_desc ) );
+				$job['updated']++;
+				$term_status = 'Updated: ' . $term_changes . ' in term description';
+			} else {
+				$job['skipped']++;
+				$term_status = 'No changes: text not found in term description';
+			}
+			$edit_link = admin_url( 'term.php?taxonomy=' . $obj['taxonomy'] . '&tag_ID=' . $obj['id'] );
+			if ( $rh ) {
+				fputcsv( $rh, array( $url, $term_title, $obj['id'], $link_mode ? $old_url : $find, $link_mode ? $new_url : $replace, $term_changes, 0, $edit_link, $term_status ) );
+			}
+			$batch_log[] = array( 'url' => $url, 'status' => ( $term_changes > 0 ? 'updated' : 'skipped' ), 'msg' => $term_status );
 			continue;
 		}
 
