@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.16
+Stable tag: 1.6.18
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -108,6 +108,12 @@ The plugin uses a lightweight front-end output buffer to enforce alt text on the
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.18 =
+* Fix: Find & Replace DOCX parser now correctly reads page URL section headers that are formatted as Word hyperlinks (URL text wrapped in a clickable link) — previously these were converted to HTML anchor tags by the XML reader and the bare-URL detection never matched them, causing "file appears to be empty" on interlinking-suggestion documents.
+
+= 1.6.17 =
+* Fix: Find & Replace DOCX parser now correctly advances to each new page URL section — previously the URL was not updated between sections when the last mode was "Replace With", causing all rows to be processed against only the first page URL.
 
 = 1.6.16 =
 * Fix: Find & Replace DOCX parser now recognises a bare URL on its own line (no "URL:" label) as the page URL — interlinking-suggestion documents that list the target page URL as a plain heading before each Find/Replace block now import correctly.
