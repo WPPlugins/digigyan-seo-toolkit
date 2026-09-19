@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.15
+ * Version:     1.6.16
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.15' );
+define( 'SEOBULKKIT_VERSION', '1.6.16' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -6013,6 +6013,17 @@ function seobulkkit_docx_to_rows( $path ) {
 
 		// Bare URL when awaiting the URL after a "Page URL:" label on its own line.
 		if ( $mode === 'url' && preg_match( '/^https?:\/\//i', $para ) ) {
+			$cur_url = trim( $para );
+			$mode    = '';
+			continue;
+		}
+
+		// Bare URL on its own line with no label — used by interlinking-suggestion
+		// docs that list the target page URL as a plain heading before Find/Replace pairs.
+		// Only match when the paragraph is a clean URL (no spaces, no HTML tags) and
+		// we are not mid-way through accumulating a Replace With value.
+		if ( $mode !== 'replace' && preg_match( '/^https?:\/\/\S+$/i', $para ) ) {
+			$flush();
 			$cur_url = trim( $para );
 			$mode    = '';
 			continue;
