@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.18
+ * Version:     1.6.19
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.18' );
+define( 'SEOBULKKIT_VERSION', '1.6.19' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -1125,9 +1125,15 @@ function seobulkkit_meta_resolve_url( $raw_url ) {
 	// (b2) Fallback: url_to_postid() misses many custom post types because their
 	// rewrite rules are not registered at the time the resolver runs (e.g. CPTs
 	// built by page builders, WPCode snippets, or plugins without flush).
-	// Try matching the last path segment as a post_name across ALL public post types.
+	// Try matching the last path segment as a post_name across ALL publicly-queryable
+	// post types. Use both 'public' and 'publicly_queryable' so CPTs registered with
+	// publicly_queryable => true but public => false are included (common for CPTs
+	// that are accessible on the frontend but hidden from admin menus/searches).
 	$slug      = basename( untrailingslashit( $path_only ) );
-	$cpt_names = get_post_types( array( 'public' => true ), 'names' );
+	$cpt_names = array_unique( array_merge(
+		array_values( get_post_types( array( 'public'              => true ), 'names' ) ),
+		array_values( get_post_types( array( 'publicly_queryable'  => true ), 'names' ) )
+	) );
 	if ( ! empty( $slug ) && ! empty( $cpt_names ) ) {
 		global $wpdb;
 		// Build a fully prepared IN() clause: one %s placeholder per post type so

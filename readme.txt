@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.18
+Stable tag: 1.6.19
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -108,6 +108,9 @@ The plugin uses a lightweight front-end output buffer to enforce alt text on the
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.19 =
+* Fix: URL resolver now includes custom post types registered with publicly_queryable => true (not just public => true) — CPTs that are accessible on the frontend but hidden from admin menus/searches are now resolved correctly in all tools (Find & Replace, Link Replace, SEO Meta, etc.).
 
 = 1.6.18 =
 * Fix: Find & Replace DOCX parser now correctly reads page URL section headers that are formatted as Word hyperlinks (URL text wrapped in a clickable link) — previously these were converted to HTML anchor tags by the XML reader and the bare-URL detection never matched them, causing "file appears to be empty" on interlinking-suggestion documents.
