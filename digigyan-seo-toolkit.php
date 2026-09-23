@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.20
+ * Version:     1.6.21
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.20' );
+define( 'SEOBULKKIT_VERSION', '1.6.21' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -6199,6 +6199,27 @@ function seobulkkit_fnr_handle_upload() {
 		if ( is_wp_error( $rows ) ) {
 			return $rows->get_error_message();
 		}
+
+		// Detect duplicate (URL, Find) pairs and tag each row with its
+		// occurrence index so the batch processor replaces only the Nth
+		// match when multiple rows share the same find text on the same page.
+		$pair_total = array();
+		foreach ( $rows as $r ) {
+			$key = trim( $r[0] ) . '|||' . trim( $r[1] );
+			$pair_total[ $key ] = isset( $pair_total[ $key ] ) ? $pair_total[ $key ] + 1 : 1;
+		}
+		$pair_seen = array();
+		foreach ( $rows as &$r ) {
+			$key = trim( $r[0] ) . '|||' . trim( $r[1] );
+			if ( $pair_total[ $key ] <= 1 ) {
+				$r[7] = 0; // unique — replace all occurrences
+			} else {
+				$pair_seen[ $key ] = isset( $pair_seen[ $key ] ) ? $pair_seen[ $key ] + 1 : 1;
+				$r[7]              = $pair_seen[ $key ];
+			}
+		}
+		unset( $r );
+
 		$fh = fopen( $csv_path, 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
 		if ( ! $fh ) {
 			return 'Could not write temporary CSV file.';
@@ -6388,10 +6409,30 @@ function seobulkkit_fnr_build_find_pattern( $find ) {
  * that path behaves exactly as it did before any of this tolerant matching
  * existed.
  */
-function seobulkkit_fnr_replace( $find, $replace, $haystack, $case_sensitive, &$count, $plain_find = null ) {
+function seobulkkit_fnr_replace( $find, $replace, $haystack, $case_sensitive, &$count, $plain_find = null, $occurrence_n = 0 ) {
 	list( $pattern, $has_link, $preserve_format ) = seobulkkit_fnr_build_find_pattern( $find );
 	if ( ! $has_link && ! $preserve_format ) {
 		$needle = ( $plain_find === null ) ? $find : $plain_find;
+		if ( $occurrence_n > 0 ) {
+			// Replace only the Nth occurrence using a stateful callback.
+			$flags   = 's' . ( $case_sensitive ? '' : 'i' );
+			$escaped = preg_quote( $needle, '#' );
+			$match_n = 0;
+			$count   = 0;
+			$result  = @preg_replace_callback(
+				'#' . $escaped . '#' . $flags,
+				function ( $m ) use ( $replace, &$match_n, &$count, $occurrence_n ) {
+					$match_n++;
+					if ( $match_n === $occurrence_n ) {
+						$count++;
+						return $replace;
+					}
+					return $m[0];
+				},
+				$haystack
+			);
+			return ( $result === null ) ? $haystack : $result;
+		}
 		return $case_sensitive
 			? str_replace( $needle, $replace, $haystack, $count )
 			: str_ireplace( $needle, $replace, $haystack, $count );
@@ -6401,8 +6442,11 @@ function seobulkkit_fnr_replace( $find, $replace, $haystack, $case_sensitive, &$
 	$replace_has_format = (bool) preg_match( '/<(strong|b|em|i)\b/i', $replace );
 	$result             = @preg_replace_callback(
 		'#' . $pattern . '#' . $flags,
-		function ( $m ) use ( $replace, &$count, $preserve_format, $replace_has_format ) {
+		function ( $m ) use ( $replace, &$count, $preserve_format, $replace_has_format, $occurrence_n ) {
 			$count++;
+			if ( $occurrence_n > 0 && $count !== $occurrence_n ) {
+				return $m[0]; // not the target occurrence — leave unchanged
+			}
 			if ( $preserve_format && ! $replace_has_format && ! empty( $m[1] ) ) {
 				return '<' . $m[1] . '>' . $replace . '</' . $m[1] . '>';
 			}
@@ -6410,6 +6454,10 @@ function seobulkkit_fnr_replace( $find, $replace, $haystack, $case_sensitive, &$
 		},
 		$haystack
 	);
+	if ( $occurrence_n > 0 ) {
+		// $count was used as a match counter above; normalize to replacements made.
+		$count = ( $result !== null && $result !== $haystack ) ? 1 : 0;
+	}
 	return ( $result === null ) ? $haystack : $result;
 }
 
@@ -6461,6 +6509,9 @@ add_action( 'wp_ajax_' . SEOBULKKIT_FNR_AJAX_ACTION, function () {
 		$anchor     = isset( $row[ $col['anchor'] ] )        ? trim( $row[ $col['anchor'] ] ) : '';
 		$case_raw   = strtolower( trim( isset( $row[ $col['case'] ] ) ? $row[ $col['case'] ] : '' ) );
 		$case_sens  = in_array( $case_raw, array( 'yes', '1', 'true' ), true );
+		// Column 7: occurrence index set by DOCX parser when the same Find text
+		// appears on the same page more than once. 0 = replace all (CSV default).
+		$occurrence = isset( $row[7] ) ? (int) $row[7] : 0;
 
 		$link_mode  = ( $old_url !== '' && $new_url !== '' );
 
@@ -6605,7 +6656,7 @@ add_action( 'wp_ajax_' . SEOBULKKIT_FNR_AJAX_ACTION, function () {
 			// remembers whether anything matched at all (for the status
 			// message below) before the counts are corrected to only include
 			// matches that actually changed the stored value.
-			$new_content = seobulkkit_fnr_replace( $find, $replace, $content, $case_sens, $content_changes );
+			$new_content = seobulkkit_fnr_replace( $find, $replace, $content, $case_sens, $content_changes, null, $occurrence );
 			$found_any   = ( $content_changes > 0 );
 			if ( $content_changes > 0 && $new_content === $content ) {
 				$content_changes = 0; // matched, but Find/Replace produced no real change
@@ -6620,7 +6671,7 @@ add_action( 'wp_ajax_' . SEOBULKKIT_FNR_AJAX_ACTION, function () {
 				// raw or JSON-escaped quotes/slashes regardless.
 				$find_json    = substr( wp_json_encode( $find ), 1, -1 );
 				$replace_json = substr( wp_json_encode( $replace ), 1, -1 );
-				$new_el       = seobulkkit_fnr_replace( $find, $replace_json, $el_raw, $case_sens, $elementor_changes, $find_json );
+				$new_el       = seobulkkit_fnr_replace( $find, $replace_json, $el_raw, $case_sens, $elementor_changes, $find_json, $occurrence );
 				$found_any    = $found_any || ( $elementor_changes > 0 );
 				if ( $elementor_changes > 0 && $new_el !== $el_raw ) {
 					update_post_meta( $post_id, '_elementor_data', wp_slash( $new_el ) );

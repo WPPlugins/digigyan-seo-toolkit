@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.20
+Stable tag: 1.6.21
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -108,6 +108,9 @@ The plugin uses a lightweight front-end output buffer to enforce alt text on the
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.21 =
+* Fix: Find & Replace DOCX files where the same Find text appears multiple times on one page (e.g. carousel slides with identical placeholder text) — each repeated row now replaces only its own occurrence instead of all occurrences at once, so each slide gets its unique replacement text.
 
 = 1.6.20 =
 * Fix: URL resolver now also tries get_page_by_path() with the full hierarchical path across all post types (handles child pages and CPTs with parent-slug rewrite prefixes), plus a last-resort slug search across all non-internal post types regardless of public registration.
