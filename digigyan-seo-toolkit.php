@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.22
+ * Version:     1.6.23
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.22' );
+define( 'SEOBULKKIT_VERSION', '1.6.23' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -6331,26 +6331,34 @@ function seobulkkit_fnr_handle_upload() {
 				$key    = $url_v . '|||' . $find_v;
 				$pair_total[ $key ] = isset( $pair_total[ $key ] ) ? $pair_total[ $key ] + 1 : 1;
 			}
-			$pair_seen = array();
+			$pair_seen     = array();
+			$needs_rewrite = false;
 			for ( $ri = $data_start; $ri < count( $all_rows ); $ri++ ) {
 				$r      = $all_rows[ $ri ];
 				$url_v  = trim( isset( $r[ $col_map['url'] ] )  ? $r[ $col_map['url'] ]  : '' );
 				$find_v = isset( $r[ $col_map['find'] ] ) ? $r[ $col_map['find'] ] : '';
 				$key    = $url_v . '|||' . $find_v;
-				if ( $pair_total[ $key ] <= 1 ) {
-					$all_rows[ $ri ][7] = 0;
-				} else {
-					$pair_seen[ $key ]  = isset( $pair_seen[ $key ] ) ? $pair_seen[ $key ] + 1 : 1;
+				if ( $pair_total[ $key ] > 1 ) {
+					$pair_seen[ $key ] = isset( $pair_seen[ $key ] ) ? $pair_seen[ $key ] + 1 : 1;
+					// Pad to 7 elements first so index 7 becomes the true 8th
+					// column — without this, fputcsv writes a sparse array as
+					// only 4 fields and fgetcsv reads the occurrence back at
+					// index 3 instead of index 7.
+					while ( count( $all_rows[ $ri ] ) < 7 ) {
+						$all_rows[ $ri ][] = '';
+					}
 					$all_rows[ $ri ][7] = $pair_seen[ $key ];
+					$needs_rewrite      = true;
 				}
 			}
-			$fh_write = fopen( $dest, 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
-			if ( $fh_write ) {
-				fwrite( $fh_write, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
-				foreach ( $all_rows as $r ) {
-					fputcsv( $fh_write, $r );
+			if ( $needs_rewrite ) {
+				$fh_write = fopen( $dest, 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+				if ( $fh_write ) {
+					foreach ( $all_rows as $r ) {
+						fputcsv( $fh_write, $r );
+					}
+					fclose( $fh_write ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 				}
-				fclose( $fh_write ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 			}
 		}
 	}

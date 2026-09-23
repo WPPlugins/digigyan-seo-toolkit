@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.22
+Stable tag: 1.6.23
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -108,6 +108,9 @@ The plugin uses a lightweight front-end output buffer to enforce alt text on the
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.23 =
+* Fix: Positional replacement for CSV/XLSX now correctly writes the occurrence index to column 8 — a sparse-array bug caused fputcsv to write it as column 4 instead, making the batch processor read 0 (replace all) and ignore the intended per-occurrence targeting.
 
 = 1.6.22 =
 * Fix: Positional (per-occurrence) replacement now works for CSV and XLSX uploads too, not only DOCX. When the same Find text appears in multiple rows for the same page URL, each row replaces its own occurrence in order instead of all occurrences at once.
