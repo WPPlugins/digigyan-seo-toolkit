@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.21
+ * Version:     1.6.22
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.21' );
+define( 'SEOBULKKIT_VERSION', '1.6.22' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -6305,6 +6305,54 @@ function seobulkkit_fnr_handle_upload() {
 	if ( $has_header && empty( $header_matched ) ) {
 		wp_delete_file( $dest );
 		return 'There is nothing to update in Find & Replace — this file has no recognised columns (expected headers like "Find", "Replace With", "Old URL", "New URL"). Please add the correct file or check the sample file.';
+	}
+
+	// For CSV/XLSX uploads (DOCX already does this at parse time):
+	// scan all rows, detect duplicate (URL, Find-text) pairs, and write an
+	// occurrence-index column so the batch processor can replace the Nth
+	// match instead of all matches when the same find text appears more
+	// than once on the same page.
+	if ( ! $is_docx ) {
+		$all_rows   = array();
+		$fh_scan    = fopen( $dest, 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		if ( $fh_scan ) {
+			while ( ( $r = fgetcsv( $fh_scan ) ) !== false ) {
+				$all_rows[] = $r;
+			}
+			fclose( $fh_scan ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		}
+		if ( ! empty( $all_rows ) ) {
+			$pair_total = array();
+			$data_start = $has_header ? 1 : 0;
+			for ( $ri = $data_start; $ri < count( $all_rows ); $ri++ ) {
+				$r   = $all_rows[ $ri ];
+				$url_v  = trim( isset( $r[ $col_map['url'] ] )  ? $r[ $col_map['url'] ]  : '' );
+				$find_v = isset( $r[ $col_map['find'] ] ) ? $r[ $col_map['find'] ] : '';
+				$key    = $url_v . '|||' . $find_v;
+				$pair_total[ $key ] = isset( $pair_total[ $key ] ) ? $pair_total[ $key ] + 1 : 1;
+			}
+			$pair_seen = array();
+			for ( $ri = $data_start; $ri < count( $all_rows ); $ri++ ) {
+				$r      = $all_rows[ $ri ];
+				$url_v  = trim( isset( $r[ $col_map['url'] ] )  ? $r[ $col_map['url'] ]  : '' );
+				$find_v = isset( $r[ $col_map['find'] ] ) ? $r[ $col_map['find'] ] : '';
+				$key    = $url_v . '|||' . $find_v;
+				if ( $pair_total[ $key ] <= 1 ) {
+					$all_rows[ $ri ][7] = 0;
+				} else {
+					$pair_seen[ $key ]  = isset( $pair_seen[ $key ] ) ? $pair_seen[ $key ] + 1 : 1;
+					$all_rows[ $ri ][7] = $pair_seen[ $key ];
+				}
+			}
+			$fh_write = fopen( $dest, 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+			if ( $fh_write ) {
+				fwrite( $fh_write, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+				foreach ( $all_rows as $r ) {
+					fputcsv( $fh_write, $r );
+				}
+				fclose( $fh_write ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+			}
+		}
 	}
 
 	$batch  = isset( $_POST['seobulkkit_fnr_batch'] ) ? max( 1, (int) $_POST['seobulkkit_fnr_batch'] ) : SEOBULKKIT_FNR_DEFAULT_BATCH;
