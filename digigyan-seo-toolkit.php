@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.23
+ * Version:     1.6.24
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.23' );
+define( 'SEOBULKKIT_VERSION', '1.6.24' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -6220,6 +6220,33 @@ function seobulkkit_fnr_handle_upload() {
 		}
 		unset( $r );
 
+		// Reverse row order within each (URL, Find) group so the highest
+		// occurrence is processed first. The batch processor reloads the post
+		// from DB before each row, so processing occurrence 1 first removes one
+		// match — subsequent rows then target the wrong slot. Going highest-first
+		// keeps the remaining occurrence indices stable for each subsequent row.
+		$group_order_d   = array();
+		$group_indices_d = array();
+		foreach ( $rows as $ri => $r ) {
+			$key = trim( $r[0] ) . '|||' . trim( $r[1] );
+			if ( ! isset( $group_indices_d[ $key ] ) ) {
+				$group_order_d[]           = $key;
+				$group_indices_d[ $key ]   = array();
+			}
+			$group_indices_d[ $key ][] = $ri;
+		}
+		$reordered_d = array();
+		foreach ( $group_order_d as $key ) {
+			$idxs = $group_indices_d[ $key ];
+			if ( count( $idxs ) > 1 ) {
+				$idxs = array_reverse( $idxs );
+			}
+			foreach ( $idxs as $ri ) {
+				$reordered_d[] = $rows[ $ri ];
+			}
+		}
+		$rows = $reordered_d;
+
 		$fh = fopen( $csv_path, 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
 		if ( ! $fh ) {
 			return 'Could not write temporary CSV file.';
@@ -6352,6 +6379,32 @@ function seobulkkit_fnr_handle_upload() {
 				}
 			}
 			if ( $needs_rewrite ) {
+				// Same highest-first reordering as the DOCX case above.
+				$group_order_c   = array();
+				$group_indices_c = array();
+				for ( $ri = $data_start; $ri < count( $all_rows ); $ri++ ) {
+					$r      = $all_rows[ $ri ];
+					$url_v  = trim( isset( $r[ $col_map['url'] ] ) ? $r[ $col_map['url'] ] : '' );
+					$find_v = isset( $r[ $col_map['find'] ] ) ? $r[ $col_map['find'] ] : '';
+					$key    = $url_v . '|||' . $find_v;
+					if ( ! isset( $group_indices_c[ $key ] ) ) {
+						$group_order_c[]           = $key;
+						$group_indices_c[ $key ]   = array();
+					}
+					$group_indices_c[ $key ][] = $ri;
+				}
+				$reordered_c = array_slice( $all_rows, 0, $data_start );
+				foreach ( $group_order_c as $key ) {
+					$idxs = $group_indices_c[ $key ];
+					if ( count( $idxs ) > 1 ) {
+						$idxs = array_reverse( $idxs );
+					}
+					foreach ( $idxs as $ri ) {
+						$reordered_c[] = $all_rows[ $ri ];
+					}
+				}
+				$all_rows = $reordered_c;
+
 				$fh_write = fopen( $dest, 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
 				if ( $fh_write ) {
 					foreach ( $all_rows as $r ) {
