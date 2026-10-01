@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.29
+Stable tag: 1.6.30
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -108,6 +108,9 @@ The plugin uses a lightweight front-end output buffer to enforce alt text on the
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.30 =
+* New: Schema meta box on post/page/product edit screens — lists all stored schema types for the post with View JSON (expands pretty-printed JSON inline) and Remove (deletes that type via AJAX, no page reload). Useful for inspecting and correcting schema per-post without running the batch.
 
 = 1.6.29 =
 * Fix: Schema JSON-LD is now always output via wp_footer instead of wp_head to guarantee it reaches the page. Previously the wp_footer fallback exited early if the wp_head hook had already set an internal flag, but that flag was set even when the wp_head echo was swallowed by an outer output buffer (page builder, caching plugin, or theme). Moving output to footer removes that dependency entirely.

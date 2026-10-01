@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.29
+ * Version:     1.6.30
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.29' );
+define( 'SEOBULKKIT_VERSION', '1.6.30' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -7628,6 +7628,126 @@ add_action( 'wp_footer', function () {
 
 	unset( $GLOBALS['seobulkkit_footer_ob_level'] );
 }, 99999 );
+
+// Meta box: inspect and remove stored schemas on the post edit screen.
+add_action( 'add_meta_boxes', function () {
+	$post_types = get_post_types( array( 'public' => true ), 'names' );
+	foreach ( $post_types as $pt ) {
+		add_meta_box(
+			'seobulkkit_schema_meta_box',
+			'Digigyan SEO Toolkit - Stored Schema',
+			'seobulkkit_schema_meta_box_render',
+			$pt,
+			'normal',
+			'default'
+		);
+	}
+} );
+
+function seobulkkit_schema_meta_box_render( $post ) {
+	$stored  = get_post_meta( $post->ID, SEOBULKKIT_SCHEMA_META_KEY, true );
+	$schemas = $stored ? json_decode( $stored, true ) : array();
+	?>
+	<style>
+		.sbk-mb-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:7px 0;border-bottom:1px solid #eee;}
+		.sbk-mb-row:last-child{border-bottom:none;}
+		.sbk-mb-type{font-weight:600;min-width:160px;}
+		.sbk-mb-json{display:none;width:100%;background:#f8f8f8;border:1px solid #ddd;padding:8px;margin-top:4px;font-size:12px;font-family:monospace;white-space:pre-wrap;word-break:break-all;max-height:280px;overflow:auto;}
+		.sbk-mb-status{font-size:12px;color:#888;}
+	</style>
+	<?php if ( ! is_array( $schemas ) || empty( $schemas ) ) : ?>
+		<p style="color:#888;margin:6px 0;">No schema stored for this post.</p>
+	<?php else : ?>
+	<div id="sbk-mb-list">
+		<?php foreach ( $schemas as $json ) :
+			$d    = json_decode( $json, true );
+			$type = isset( $d['@type'] ) ? $d['@type'] : 'Unknown';
+			$pretty = wp_json_encode( $d, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+			?>
+			<div class="sbk-mb-row">
+				<span class="sbk-mb-type"><?php echo esc_html( $type ); ?></span>
+				<button type="button" class="button button-small sbk-mb-view">View JSON</button>
+				<button type="button" class="button button-small sbk-mb-remove"
+					data-post-id="<?php echo esc_attr( $post->ID ); ?>"
+					data-type="<?php echo esc_attr( $type ); ?>"
+					data-nonce="<?php echo esc_attr( wp_create_nonce( 'seobulkkit_remove_schema' ) ); ?>">Remove</button>
+				<span class="sbk-mb-status"></span>
+				<pre class="sbk-mb-json"><?php echo esc_html( $pretty ); ?></pre>
+			</div>
+		<?php endforeach; ?>
+	</div>
+	<script>
+	(function(){
+		document.querySelectorAll('.sbk-mb-view').forEach(function(btn){
+			btn.addEventListener('click',function(){
+				var pre=this.closest('.sbk-mb-row').querySelector('.sbk-mb-json');
+				var shown=pre.style.display==='block';
+				pre.style.display=shown?'none':'block';
+				this.textContent=shown?'View JSON':'Hide JSON';
+			});
+		});
+		document.querySelectorAll('.sbk-mb-remove').forEach(function(btn){
+			btn.addEventListener('click',function(){
+				if(!confirm('Remove the '+this.dataset.type+' schema from this post?'))return;
+				var row=this.closest('.sbk-mb-row'),st=row.querySelector('.sbk-mb-status'),self=this;
+				self.disabled=true;st.textContent='Removing...';
+				var fd=new FormData();
+				fd.append('action','seobulkkit_remove_schema');
+				fd.append('post_id',this.dataset.postId);
+				fd.append('schema_type',this.dataset.type);
+				fd.append('nonce',this.dataset.nonce);
+				fetch(ajaxurl,{method:'POST',body:fd})
+					.then(function(r){return r.json();})
+					.then(function(resp){
+						if(resp.success){
+							row.remove();
+							var list=document.getElementById('sbk-mb-list');
+							if(list&&!list.querySelector('.sbk-mb-row')){
+								list.innerHTML='<p style="color:#888;margin:6px 0;">No schema stored for this post.</p>';
+							}
+						}else{
+							st.textContent='Error: '+(resp.data||'unknown');
+							self.disabled=false;
+						}
+					})
+					.catch(function(){st.textContent='Request failed.';self.disabled=false;});
+			});
+		});
+	})();
+	</script>
+	<?php endif;
+}
+
+// AJAX: remove a single schema type from a post's stored meta.
+add_action( 'wp_ajax_seobulkkit_remove_schema', function () {
+	check_ajax_referer( 'seobulkkit_remove_schema', 'nonce' );
+	if ( ! current_user_can( 'edit_posts' ) ) {
+		wp_send_json_error( 'Permission denied.' );
+	}
+	$post_id     = isset( $_POST['post_id'] ) ? (int) $_POST['post_id'] : 0;
+	$schema_type = isset( $_POST['schema_type'] ) ? sanitize_text_field( wp_unslash( $_POST['schema_type'] ) ) : '';
+	if ( ! $post_id || ! $schema_type ) {
+		wp_send_json_error( 'Invalid parameters.' );
+	}
+	$stored = get_post_meta( $post_id, SEOBULKKIT_SCHEMA_META_KEY, true );
+	if ( ! $stored ) {
+		wp_send_json_error( 'No schema found.' );
+	}
+	$schemas = json_decode( $stored, true );
+	if ( ! is_array( $schemas ) ) {
+		wp_send_json_error( 'Invalid schema data.' );
+	}
+	$new_schemas = array_values( array_filter( $schemas, function ( $json ) use ( $schema_type ) {
+		$d = json_decode( $json, true );
+		return ! ( isset( $d['@type'] ) && $d['@type'] === $schema_type );
+	} ) );
+	if ( empty( $new_schemas ) ) {
+		delete_post_meta( $post_id, SEOBULKKIT_SCHEMA_META_KEY );
+	} else {
+		update_post_meta( $post_id, SEOBULKKIT_SCHEMA_META_KEY, wp_slash( wp_json_encode( $new_schemas ) ) );
+	}
+	wp_send_json_success();
+} );
 
 // Parse a DOCX file and return [ [url, json_ld], ... ]
 function seobulkkit_schema_docx_to_rows( $path ) {
