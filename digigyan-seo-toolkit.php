@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.28
+ * Version:     1.6.29
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.28' );
+define( 'SEOBULKKIT_VERSION', '1.6.29' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -7498,8 +7498,8 @@ add_action( 'wp_head', function () {
 	// Drain ALL nested output buffers opened above our baseline back to back, concatenating
 	// in document order. A single ob_get_clean() only closes the innermost (top) level; if
 	// another plugin (Autoptimize, caching plugin, etc.) opened its own ob_start() after ours
-	// and hasn't closed it yet, ob_get_clean() would capture only THEIR content and leave our
-	// buffer orphaned — causing it to be discarded at request end with all captured head content.
+	// and hasn't closed it yet, ob_get_clean() captures only THEIR content and leaves our
+	// buffer orphaned, causing it to be discarded at request end with all captured head content.
 	$chunks = array();
 	while ( ob_get_level() > $GLOBALS['seobulkkit_head_ob_level'] ) {
 		array_unshift( $chunks, ob_get_clean() );
@@ -7559,45 +7559,75 @@ add_action( 'wp_head', function () {
 		echo $buffered;
 	}
 
-	// 4. Append schema types we manage that had no existing block to replace.
-	// Runs outside the ob-buffer block so schema is always output even when another
-	// plugin ends the ob buffer between priority 0 and 99999, causing $buffered to be empty.
-	$schemas = isset( $GLOBALS['seobulkkit_schema_data'] ) ? $GLOBALS['seobulkkit_schema_data'] : array();
-	foreach ( $schemas as $json ) {
-		$d = json_decode( $json, true );
-		if ( ! isset( $d['@type'] ) || ! in_array( $d['@type'], $replaced_types, true ) ) {
-			$safe_json = preg_replace( '~</script>~i', '<\/script>', wp_unslash( $json ) );
-			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON-LD script block; $safe_json has all </script> variants neutralised above and is structurally fixed markup, not user-visible text.
-			echo '<script type="application/ld+json" data-cfasync="false">' . "\n" . $safe_json . "\n" . '</script>' . "\n";
-			$GLOBALS['seobulkkit_schema_head_echoed'] = true;
-		}
-	}
-
-	unset( $GLOBALS['seobulkkit_head_ob_level'], $GLOBALS['seobulkkit_schema_map'], $GLOBALS['seobulkkit_schema_data'] );
+	unset( $GLOBALS['seobulkkit_head_ob_level'], $GLOBALS['seobulkkit_schema_map'] );
 }, 99999 );
 
-// Footer fallback: re-read schema from DB and output if wp_head mechanism failed to echo it.
-// Handles cases where plugins disrupt the wp_head output buffer so thoroughly that the
-// priority 99999 hook cannot read back the ob content. JSON-LD is valid anywhere in the document.
+// Footer schema output — two-hook approach:
+// Priority 1  : open an output buffer so other plugins' footer JSON-LD (e.g. WooCommerce
+//               Product schema at priority 10) is captured before we output ours.
+// Priority 99999: drain the buffer, scan it for @type values already present, echo it,
+//               then append only our schema types that are not already in the footer output.
+// This prevents duplicate JSON-LD blocks for the same @type when WooCommerce or another SEO
+// plugin outputs its own schema in wp_footer.
 add_action( 'wp_footer', function () {
 	if ( ! is_singular() && ! is_tax() && ! is_category() && ! is_tag() ) { return; }
-	if ( ! empty( $GLOBALS['seobulkkit_schema_head_echoed'] ) ) { return; }
+	$GLOBALS['seobulkkit_footer_ob_level'] = ob_get_level();
+	ob_start();
+}, 1 );
 
+add_action( 'wp_footer', function () {
+	if ( ! isset( $GLOBALS['seobulkkit_footer_ob_level'] ) ) { return; }
+
+	// Drain all nested buffers opened above our baseline back to the level we saved.
+	$chunks = array();
+	while ( ob_get_level() > $GLOBALS['seobulkkit_footer_ob_level'] ) {
+		array_unshift( $chunks, ob_get_clean() );
+	}
+	$buffered = implode( '', $chunks );
+
+	// Find every @type already present in the footer output so we don't duplicate them.
+	$footer_types = array();
+	if ( $buffered ) {
+		preg_match_all(
+			'~<script\s+type=["\']application/ld\+json["\'][^>]*>([\s\S]*?)</script>~i',
+			$buffered,
+			$footer_matches
+		);
+		foreach ( $footer_matches[1] as $block ) {
+			$d = json_decode( trim( $block ), true );
+			if ( isset( $d['@type'] ) ) {
+				$footer_types[] = $d['@type'];
+			}
+		}
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- captured WordPress footer HTML; cannot be escaped without corrupting markup.
+		echo $buffered;
+	}
+
+	// Read our schema from DB and output types not already present in the footer.
 	if ( is_singular() ) {
 		$stored = get_post_meta( get_queried_object_id(), SEOBULKKIT_SCHEMA_META_KEY, true );
 	} else {
 		$queried = get_queried_object();
 		$stored  = ( $queried instanceof WP_Term ) ? get_term_meta( $queried->term_id, SEOBULKKIT_SCHEMA_META_KEY, true ) : '';
 	}
-	if ( ! $stored ) { return; }
-	$schemas = json_decode( $stored, true );
-	if ( ! is_array( $schemas ) || empty( $schemas ) ) { return; }
-	foreach ( $schemas as $json ) {
-		$safe_json = preg_replace( '~</script>~i', '<\/script>', wp_unslash( $json ) );
-		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON-LD script block; $safe_json has all </script> variants neutralised above and is structurally fixed markup, not user-visible text.
-		echo '<script type="application/ld+json" data-cfasync="false">' . "\n" . $safe_json . "\n" . '</script>' . "\n";
+
+	if ( $stored ) {
+		$schemas = json_decode( $stored, true );
+		if ( is_array( $schemas ) && ! empty( $schemas ) ) {
+			foreach ( $schemas as $json ) {
+				$d = json_decode( $json, true );
+				if ( isset( $d['@type'] ) && in_array( $d['@type'], $footer_types, true ) ) {
+					continue; // already output by WooCommerce or another plugin
+				}
+				$safe_json = preg_replace( '~</script>~i', '<\/script>', $json );
+				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON-LD script block; $safe_json has all </script> variants neutralised above and is structurally fixed markup, not user-visible text.
+				echo '<script type="application/ld+json" data-cfasync="false">' . "\n" . $safe_json . "\n" . '</script>' . "\n";
+			}
+		}
 	}
-}, 1 );
+
+	unset( $GLOBALS['seobulkkit_footer_ob_level'] );
+}, 99999 );
 
 // Parse a DOCX file and return [ [url, json_ld], ... ]
 function seobulkkit_schema_docx_to_rows( $path ) {
@@ -7969,13 +7999,16 @@ add_action( 'wp_ajax_' . SEOBULKKIT_SCHEMA_AJAX_ACTION, function () {
 			foreach ( $existing as $i => $s ) {
 				$d = json_decode( $s, true );
 				if ( isset( $d['@type'] ) && $d['@type'] === $schema_type ) {
-					$existing[ $i ] = $schema_raw;
+					$existing[ $i ] = wp_json_encode( $decoded );
 					$replaced       = true;
 					break;
 				}
 			}
-			if ( ! $replaced ) { $existing[] = $schema_raw; }
-			update_post_meta( $post_id, SEOBULKKIT_SCHEMA_META_KEY, wp_json_encode( $existing ) );
+			if ( ! $replaced ) { $existing[] = wp_json_encode( $decoded ); }
+			// wp_slash() pre-escapes backslashes so update_metadata's internal wp_unslash() cancels
+			// it out, leaving valid JSON in the DB. Without it, \u-sequences produced by
+			// wp_json_encode() (for <, >, &, ", ') get their backslash stripped, corrupting the JSON.
+			update_post_meta( $post_id, SEOBULKKIT_SCHEMA_META_KEY, wp_slash( wp_json_encode( $existing ) ) );
 		} else {
 			// Term (category, tag, product_cat, etc.)
 			$term       = get_term( $obj['id'] );
@@ -7987,13 +8020,13 @@ add_action( 'wp_ajax_' . SEOBULKKIT_SCHEMA_AJAX_ACTION, function () {
 			foreach ( $existing as $i => $s ) {
 				$d = json_decode( $s, true );
 				if ( isset( $d['@type'] ) && $d['@type'] === $schema_type ) {
-					$existing[ $i ] = $schema_raw;
+					$existing[ $i ] = wp_json_encode( $decoded );
 					$replaced       = true;
 					break;
 				}
 			}
-			if ( ! $replaced ) { $existing[] = $schema_raw; }
-			update_term_meta( $obj['id'], SEOBULKKIT_SCHEMA_META_KEY, wp_json_encode( $existing ) );
+			if ( ! $replaced ) { $existing[] = wp_json_encode( $decoded ); }
+			update_term_meta( $obj['id'], SEOBULKKIT_SCHEMA_META_KEY, wp_slash( wp_json_encode( $existing ) ) );
 		}
 
 		$job['updated']++;
