@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.26
+Stable tag: 1.6.28
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -108,6 +108,14 @@ The plugin uses a lightweight front-end output buffer to enforce alt text on the
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.28 =
+* Fix: Schema output buffer drain now closes all nested ob levels back to the baseline instead of only the top one — if a caching or optimization plugin (Autoptimize, WP Rocket HTML optimizer, etc.) opens its own ob_start() inside wp_head after ours, the single ob_get_clean() closed only their buffer and left ours orphaned, causing all captured head content including schema to be discarded.
+* Fix: Added data-cfasync="false" to schema JSON-LD script tags so Cloudflare Rocket Loader does not defer or transform them.
+* Fix: Added wp_footer fallback — if the wp_head buffer mechanism still fails for any reason, schema is read fresh from the database and output in the footer (Google reads JSON-LD from any position in the document).
+
+= 1.6.27 =
+* Fix: Added wp_footer fallback for schema JSON-LD output — if the wp_head output buffer is disrupted by another plugin, schema is read fresh from the database and output in the footer, which Google reads equally well.
 
 = 1.6.26 =
 * Fix: Schema JSON-LD now outputs on sites where another plugin ends the WordPress output buffer between wp_head priority 0 and 99999 — the JSON-LD append step is now independent of the ob_start capture so it always fires.

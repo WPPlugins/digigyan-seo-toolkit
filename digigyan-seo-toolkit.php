@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.26
+ * Version:     1.6.28
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.26' );
+define( 'SEOBULKKIT_VERSION', '1.6.28' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -7495,7 +7495,16 @@ add_action( 'wp_head', function () {
 add_action( 'wp_head', function () {
 	if ( ! isset( $GLOBALS['seobulkkit_head_ob_level'] ) ) { return; }
 
-	$buffered       = ( ob_get_level() > $GLOBALS['seobulkkit_head_ob_level'] ) ? ob_get_clean() : '';
+	// Drain ALL nested output buffers opened above our baseline back to back, concatenating
+	// in document order. A single ob_get_clean() only closes the innermost (top) level; if
+	// another plugin (Autoptimize, caching plugin, etc.) opened its own ob_start() after ours
+	// and hasn't closed it yet, ob_get_clean() would capture only THEIR content and leave our
+	// buffer orphaned — causing it to be discarded at request end with all captured head content.
+	$chunks = array();
+	while ( ob_get_level() > $GLOBALS['seobulkkit_head_ob_level'] ) {
+		array_unshift( $chunks, ob_get_clean() );
+	}
+	$buffered       = implode( '', $chunks );
 	$replaced_types = array();
 
 	if ( $buffered ) {
@@ -7538,7 +7547,7 @@ add_action( 'wp_head', function () {
 						$replaced_types[] = $d['@type'];
 						// Escape </script> (any case) inside JSON-LD to prevent HTML-parser tag breakout.
 						$safe_json = preg_replace( '~</script>~i', '<\/script>', wp_unslash( $our_map[ $d['@type'] ] ) );
-						return '<script type="application/ld+json">' . "\n" . $safe_json . "\n" . '</script>';
+						return '<script type="application/ld+json" data-cfasync="false">' . "\n" . $safe_json . "\n" . '</script>';
 					}
 					return $m[0];
 				},
@@ -7559,12 +7568,36 @@ add_action( 'wp_head', function () {
 		if ( ! isset( $d['@type'] ) || ! in_array( $d['@type'], $replaced_types, true ) ) {
 			$safe_json = preg_replace( '~</script>~i', '<\/script>', wp_unslash( $json ) );
 			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON-LD script block; $safe_json has all </script> variants neutralised above and is structurally fixed markup, not user-visible text.
-			echo '<script type="application/ld+json">' . "\n" . $safe_json . "\n" . '</script>' . "\n";
+			echo '<script type="application/ld+json" data-cfasync="false">' . "\n" . $safe_json . "\n" . '</script>' . "\n";
+			$GLOBALS['seobulkkit_schema_head_echoed'] = true;
 		}
 	}
 
 	unset( $GLOBALS['seobulkkit_head_ob_level'], $GLOBALS['seobulkkit_schema_map'], $GLOBALS['seobulkkit_schema_data'] );
 }, 99999 );
+
+// Footer fallback: re-read schema from DB and output if wp_head mechanism failed to echo it.
+// Handles cases where plugins disrupt the wp_head output buffer so thoroughly that the
+// priority 99999 hook cannot read back the ob content. JSON-LD is valid anywhere in the document.
+add_action( 'wp_footer', function () {
+	if ( ! is_singular() && ! is_tax() && ! is_category() && ! is_tag() ) { return; }
+	if ( ! empty( $GLOBALS['seobulkkit_schema_head_echoed'] ) ) { return; }
+
+	if ( is_singular() ) {
+		$stored = get_post_meta( get_queried_object_id(), SEOBULKKIT_SCHEMA_META_KEY, true );
+	} else {
+		$queried = get_queried_object();
+		$stored  = ( $queried instanceof WP_Term ) ? get_term_meta( $queried->term_id, SEOBULKKIT_SCHEMA_META_KEY, true ) : '';
+	}
+	if ( ! $stored ) { return; }
+	$schemas = json_decode( $stored, true );
+	if ( ! is_array( $schemas ) || empty( $schemas ) ) { return; }
+	foreach ( $schemas as $json ) {
+		$safe_json = preg_replace( '~</script>~i', '<\/script>', wp_unslash( $json ) );
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON-LD script block; $safe_json has all </script> variants neutralised above and is structurally fixed markup, not user-visible text.
+		echo '<script type="application/ld+json" data-cfasync="false">' . "\n" . $safe_json . "\n" . '</script>' . "\n";
+	}
+}, 1 );
 
 // Parse a DOCX file and return [ [url, json_ld], ... ]
 function seobulkkit_schema_docx_to_rows( $path ) {
