@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.24
+Stable tag: 1.6.25
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -108,6 +108,10 @@ The plugin uses a lightweight front-end output buffer to enforce alt text on the
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.25 =
+* Fix: Schema JSON-LD now outputs correctly on WooCommerce and Elementor sites where the WordPress loop has not started when wp_head fires — replaced get_the_ID() with get_queried_object_id() so the schema post meta is always read from the correct post.
+* Improvement: Live console log (Find & Replace, Canonical, Schema tabs) stays visible after a batch run completes instead of auto-reloading the page, so you can read per-row results without downloading the report CSV. A Reload page button is shown when the run is done.
 
 = 1.6.24 =
 * Fix: Multi-occurrence replacements now process highest occurrence first so each sequential DB save does not shift the remaining occurrence indices, causing later rows to target the wrong slot.

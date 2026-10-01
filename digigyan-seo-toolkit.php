@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.24
+ * Version:     1.6.25
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.24' );
+define( 'SEOBULKKIT_VERSION', '1.6.25' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -7010,9 +7010,19 @@ function seobulkkit_fnr_render_admin_page() {
 				data.percent + '% — ' + data.updated + ' updated, ' + data.skipped + ' skipped, ' + data.not_found + ' not matched';
 			con.log( data.rows );
 			if ( data.done ) {
-				con.done( 'Done. Reloading…' );
 				running = false;
-				setTimeout( function(){ location.reload(); }, 900 );
+				con.done( 'Done.' );
+				var st = document.getElementById('seobulkkit-fnr-status');
+				st.style.color = '#46b450';
+				document.getElementById('seobulkkit-fnr-step').style.display  = 'none';
+				document.getElementById('seobulkkit-fnr-auto').style.display  = 'none';
+				document.getElementById('seobulkkit-fnr-pause').style.display = 'none';
+				var rl = document.createElement('a');
+				rl.href = location.href;
+				rl.className = 'button button-secondary';
+				rl.style.marginLeft = '8px';
+				rl.textContent = 'Reload page';
+				st.parentNode.insertBefore( rl, st.nextSibling );
 			}
 		}
 
@@ -7415,7 +7425,7 @@ function seobulkkit_canonical_render_admin_page() {
 			var fd=new FormData();
 			fd.append('action',action);fd.append('nonce',nonce);
 			fetch(ajaxUrl,{method:'POST',body:fd}).then(function(r){return r.json();}).then(function(r){
-				if(r.success){updateUI(r.data);if(r.data.done){running=false;con.done('Done. Reloading…');setTimeout(function(){location.reload();},900);}else if(cb){runBatch(cb);}}
+				if(r.success){updateUI(r.data);if(r.data.done){running=false;con.done('Done.');document.getElementById('seobulkkit-canonical-start').disabled=true;document.getElementById('seobulkkit-canonical-auto').disabled=true;}else if(cb){runBatch(cb);}}
 				else{running=false;}
 			}).catch(function(){running=false;});
 		}
@@ -7455,7 +7465,7 @@ add_action( 'wp_head', function () {
 	// Load schema data for this page if available (posts or taxonomy term archives).
 	$stored = '';
 	if ( is_singular() ) {
-		$stored = get_post_meta( get_the_ID(), SEOBULKKIT_SCHEMA_META_KEY, true );
+		$stored = get_post_meta( get_queried_object_id(), SEOBULKKIT_SCHEMA_META_KEY, true );
 	} elseif ( is_tax() || is_category() || is_tag() ) {
 		$queried = get_queried_object();
 		if ( $queried instanceof WP_Term ) {
@@ -8133,7 +8143,7 @@ function seobulkkit_schema_render_admin_page() {
 			fetch(ajaxUrl,{method:'POST',body:fd}).then(function(r){return r.json();}).then(function(r){
 				if(r.success){
 					updateUI(r.data);
-					if(r.data.done){running=false;setRunning(false);con.done('Done. Reloading…');setTimeout(function(){location.reload();},1500);}
+					if(r.data.done){running=false;setRunning(false);con.done('Done.');}
 					else if(loop){runBatch(true);}
 					else{running=false;setRunning(false);}
 				} else {
