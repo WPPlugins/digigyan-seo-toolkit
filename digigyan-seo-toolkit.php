@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.25
+ * Version:     1.6.26
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.25' );
+define( 'SEOBULKKIT_VERSION', '1.6.26' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -7495,7 +7495,8 @@ add_action( 'wp_head', function () {
 add_action( 'wp_head', function () {
 	if ( ! isset( $GLOBALS['seobulkkit_head_ob_level'] ) ) { return; }
 
-	$buffered = ( ob_get_level() > $GLOBALS['seobulkkit_head_ob_level'] ) ? ob_get_clean() : '';
+	$buffered       = ( ob_get_level() > $GLOBALS['seobulkkit_head_ob_level'] ) ? ob_get_clean() : '';
+	$replaced_types = array();
 
 	if ( $buffered ) {
 		// 1. Deduplicate <title> — keep only the first non-empty occurrence.
@@ -7527,8 +7528,7 @@ add_action( 'wp_head', function () {
 		);
 
 		// 3. Replace JSON-LD schema blocks of matching @type in-place with ours.
-		$our_map        = isset( $GLOBALS['seobulkkit_schema_map'] ) ? $GLOBALS['seobulkkit_schema_map'] : array();
-		$replaced_types = array();
+		$our_map = isset( $GLOBALS['seobulkkit_schema_map'] ) ? $GLOBALS['seobulkkit_schema_map'] : array();
 		if ( ! empty( $our_map ) ) {
 			$buffered = preg_replace_callback(
 				'~<script\s+type=["\']application/ld\+json["\'][^>]*>([\s\S]*?)</script>~i',
@@ -7548,17 +7548,18 @@ add_action( 'wp_head', function () {
 
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $buffered is WordPress-generated <head> HTML captured via ob_get_clean() and cannot be escaped without corrupting the markup. Any plugin-inserted schema JSON has </script> sequences (all letter-cases) replaced with <\/script> via preg_replace before insertion into the buffer.
 		echo $buffered;
+	}
 
-		// 4. Append schema types we manage that had no existing block to replace.
-		$schemas = isset( $GLOBALS['seobulkkit_schema_data'] ) ? $GLOBALS['seobulkkit_schema_data'] : array();
-		foreach ( $schemas as $json ) {
-			$d = json_decode( $json, true );
-			if ( ! isset( $d['@type'] ) || ! in_array( $d['@type'], $replaced_types, true ) ) {
-				// Escape </script> (any case) inside JSON-LD to prevent HTML-parser tag breakout.
+	// 4. Append schema types we manage that had no existing block to replace.
+	// Runs outside the ob-buffer block so schema is always output even when another
+	// plugin ends the ob buffer between priority 0 and 99999, causing $buffered to be empty.
+	$schemas = isset( $GLOBALS['seobulkkit_schema_data'] ) ? $GLOBALS['seobulkkit_schema_data'] : array();
+	foreach ( $schemas as $json ) {
+		$d = json_decode( $json, true );
+		if ( ! isset( $d['@type'] ) || ! in_array( $d['@type'], $replaced_types, true ) ) {
 			$safe_json = preg_replace( '~</script>~i', '<\/script>', wp_unslash( $json ) );
 			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON-LD script block; $safe_json has all </script> variants neutralised above and is structurally fixed markup, not user-visible text.
 			echo '<script type="application/ld+json">' . "\n" . $safe_json . "\n" . '</script>' . "\n";
-			}
 		}
 	}
 
