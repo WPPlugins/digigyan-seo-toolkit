@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.33
+ * Version:     1.6.34
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.33' );
+define( 'SEOBULKKIT_VERSION', '1.6.34' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -3955,7 +3955,7 @@ function seobulkkit_lnk_raw_swap( $raw, $old_url, $action, $new_url, &$count ) {
 		if ( $needle === '' ) {
 			continue;
 		}
-		$pattern = '#(\\\\?")' . preg_quote( $needle, '#' ) . $trail . '(\\\\?")#';
+		$pattern = '~(\\\\?")' . preg_quote( $needle, '~' ) . $trail . '(\\\\?")~';
 		$raw = preg_replace_callback(
 			$pattern,
 			function ( $m ) use ( $repl, &$count ) {

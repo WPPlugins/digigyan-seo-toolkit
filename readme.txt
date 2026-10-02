@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.33
+Stable tag: 1.6.34
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -108,6 +108,9 @@ The plugin uses a lightweight front-end output buffer to enforce alt text on the
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.34 =
+* Fix: Link Replace now correctly matches and replaces Elementor links. The PCRE pattern used `#` as its delimiter, but the optional URL-fragment trail `(?:#...)` also contained a literal `#` which PCRE misread as the end of the pattern, causing a PREG_INTERNAL_ERROR on every call and silently skipping all replacements. Changed the delimiter to `~`, which never appears in this context.
 
 = 1.6.33 =
 * Fix: Link Replace site-wide Elementor search now finds links stored as absolute URLs even when the source URL entered is a relative path. Elementor encodes all forward slashes as \/ in its stored JSON, so a LIKE seed of "domain.com/path" never matched "domain.com\/path". The fix uses just the URL path (/path) as the LIKE seed so the query finds the post, then passes the full absolute URL to the replacement step which correctly matches the quote-boundary pattern "https:\/\/domain.com\/path\/".
