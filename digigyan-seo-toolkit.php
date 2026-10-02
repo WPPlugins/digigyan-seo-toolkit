@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.31
+ * Version:     1.6.32
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.31' );
+define( 'SEOBULKKIT_VERSION', '1.6.32' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -4637,6 +4637,17 @@ add_action( 'wp_ajax_' . SEOBULKKIT_LNK_AJAX_ACTION, function () {
 		$menu_changed      = 0;
 		$meta_changed      = 0;
 
+		// Page builders (Elementor, Divi, etc.) and WordPress store absolute URLs internally.
+		// If the user supplies a root-relative path (e.g. /body-massage/), resolve it to an
+		// absolute URL with home_url() so quote-boundary matching in seobulkkit_lnk_raw_swap
+		// can find the stored value. The original $old_url / $new_url are kept for display.
+		$eff_old = ( $old_url !== '' && $old_url[0] === '/' ) ? home_url( $old_url ) : $old_url;
+		if ( $action === 'replace' && $new_url !== '' && $new_url[0] === '/' ) {
+			$eff_new = home_url( $new_url );
+		} else {
+			$eff_new = $new_url;
+		}
+
 		if ( $job['scope'] === 'page' ) {
 			$post_id = seobulkkit_lnk_resolve_page( $page_url );
 			if ( ! $post_id ) {
@@ -4649,12 +4660,12 @@ add_action( 'wp_ajax_' . SEOBULKKIT_LNK_AJAX_ACTION, function () {
 			}
 			$post = get_post( $post_id );
 			if ( $post ) {
-				$new_content = seobulkkit_lnk_process_html( $post->post_content, $old_url, $action, $new_url, $content_changed );
+				$new_content = seobulkkit_lnk_process_html( $post->post_content, $eff_old, $action, $eff_new, $content_changed );
 
 				// Fallback: catch URLs in shortcode attributes (e.g. link="...url...") that
 				// seobulkkit_lnk_process_html (which only targets <a href>) misses.
 				$c_raw       = 0;
-				$new_content = seobulkkit_lnk_raw_swap( $new_content, $old_url, $action, $new_url, $c_raw );
+				$new_content = seobulkkit_lnk_raw_swap( $new_content, $eff_old, $action, $eff_new, $c_raw );
 				$content_changed += $c_raw;
 
 				if ( $content_changed > 0 && $new_content !== $post->post_content ) {
@@ -4668,23 +4679,23 @@ add_action( 'wp_ajax_' . SEOBULKKIT_LNK_AJAX_ACTION, function () {
 					seobulkkit_lnk_log_change( 'Page content', $post_id, $content_changed );
 				}
 			}
-			seobulkkit_lnk_elementor_one( $post_id, $old_url, $action, $new_url, $elementor_changed );
+			seobulkkit_lnk_elementor_one( $post_id, $eff_old, $action, $eff_new, $elementor_changed );
 			// Replace in all other post meta (Divi, Beaver Builder, WPBakery, ACF, etc.)
 			if ( $action === 'replace' ) {
-				$meta_changed += seobulkkit_lnk_postmeta_replace_one( $post_id, $old_url, $new_url );
+				$meta_changed += seobulkkit_lnk_postmeta_replace_one( $post_id, $eff_old, $eff_new );
 				// Swap featured image (_thumbnail_id) when replacing one image URL with another.
-				seobulkkit_lnk_thumbnail_id_replace( $old_url, $new_url, $meta_changed );
+				seobulkkit_lnk_thumbnail_id_replace( $eff_old, $eff_new, $meta_changed );
 			}
 		} else {
 			// Site-wide: every page/post, all Elementor data (incl. header/footer templates), menus, post meta, wp_options.
-			seobulkkit_lnk_sitewide_content( $old_url, $action, $new_url, $content_changed );
-			seobulkkit_lnk_sitewide_elementor( $old_url, $action, $new_url, $elementor_changed );
-			seobulkkit_lnk_sitewide_menus( $old_url, $action, $new_url, $menu_changed );
+			seobulkkit_lnk_sitewide_content( $eff_old, $action, $eff_new, $content_changed );
+			seobulkkit_lnk_sitewide_elementor( $eff_old, $action, $eff_new, $elementor_changed );
+			seobulkkit_lnk_sitewide_menus( $eff_old, $action, $eff_new, $menu_changed );
 			// Replace in all other post meta, wp_options (theme mods, widgets, settings), and featured images.
 			if ( $action === 'replace' ) {
-				seobulkkit_lnk_sitewide_postmeta( $old_url, $new_url, $meta_changed );
-				seobulkkit_lnk_sitewide_wp_options( $old_url, $new_url, $meta_changed );
-				seobulkkit_lnk_thumbnail_id_replace( $old_url, $new_url, $meta_changed );
+				seobulkkit_lnk_sitewide_postmeta( $eff_old, $eff_new, $meta_changed );
+				seobulkkit_lnk_sitewide_wp_options( $eff_old, $eff_new, $meta_changed );
+				seobulkkit_lnk_thumbnail_id_replace( $eff_old, $eff_new, $meta_changed );
 			}
 		}
 

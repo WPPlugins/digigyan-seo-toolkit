@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.31
+Stable tag: 1.6.32
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -108,6 +108,9 @@ The plugin uses a lightweight front-end output buffer to enforce alt text on the
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.32 =
+* Fix: Link Replace now works when the Source URL in the CSV is a root-relative path (e.g. /body-massage/). Previously, page builders and WordPress store links as absolute URLs internally, so the quote-boundary match inside raw_swap never found the URL. Root-relative paths are now resolved to absolute using home_url() before searching, matching how the data is actually stored.
 
 = 1.6.31 =
 * Fix: Link Replace site-wide Elementor and menu search now works for relative URLs (e.g. /body-massage/). Previously the domain-extraction step produced an empty string for relative URLs, causing both searches to exit immediately without querying the database.
