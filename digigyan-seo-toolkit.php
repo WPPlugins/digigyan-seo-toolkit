@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.30
+ * Version:     1.6.31
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.30' );
+define( 'SEOBULKKIT_VERSION', '1.6.31' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -4099,21 +4099,17 @@ function seobulkkit_lnk_sitewide_content( $old_url, $action, $new_url, &$count )
 
 function seobulkkit_lnk_sitewide_elementor( $old_url, $action, $new_url, &$count ) {
 	global $wpdb;
-	$host = preg_replace( '#/.*$#', '', seobulkkit_lnk_like_seed( $old_url ) ); // domain only
-	if ( $host === '' ) {
+	$seed = seobulkkit_lnk_like_seed( $old_url );
+	if ( $seed === '' ) {
 		return;
 	}
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
-
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
-
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
 	$ids = $wpdb->get_col(
 		$wpdb->prepare(
 			"SELECT DISTINCT post_id FROM {$wpdb->postmeta}
 			 WHERE meta_key IN ('_elementor_data','_elementor_page_settings')
 			 AND meta_value LIKE %s",
-			'%' . $wpdb->esc_like( $host ) . '%'
+			'%' . $wpdb->esc_like( $seed ) . '%'
 		)
 	);
 	foreach ( $ids as $pid ) {
@@ -4123,20 +4119,16 @@ function seobulkkit_lnk_sitewide_elementor( $old_url, $action, $new_url, &$count
 
 function seobulkkit_lnk_sitewide_menus( $old_url, $action, $new_url, &$count ) {
 	global $wpdb;
-	$host = preg_replace( '#/.*$#', '', seobulkkit_lnk_like_seed( $old_url ) );
-	if ( $host === '' ) {
+	$seed = seobulkkit_lnk_like_seed( $old_url );
+	if ( $seed === '' ) {
 		return;
 	}
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
-
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
-
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
 	$rows = $wpdb->get_results(
 		$wpdb->prepare(
 			"SELECT post_id, meta_value FROM {$wpdb->postmeta}
 			 WHERE meta_key = '_menu_item_url' AND meta_value LIKE %s",
-			'%' . $wpdb->esc_like( $host ) . '%'
+			'%' . $wpdb->esc_like( $seed ) . '%'
 		)
 	);
 	$target = ( $action === 'replace' ) ? $new_url : '#';
@@ -4854,15 +4846,19 @@ function seobulkkit_lnk_render_admin_page() {
 		<p style="color:#666;">Header names are auto-detected: <strong>Source URL</strong> (the page containing the link), <strong>Current URL</strong> (the old/broken link or image URL to find), <strong>Need to Replace With</strong> (the replacement). A value of <strong>Remove This URL</strong> (or just <code>#</code>) removes the link. A real URL replaces it. A <strong>blank</strong> is left unchanged (nothing happens to that row).</p>
 		<form method="post" enctype="multipart/form-data">
 			<?php wp_nonce_field( 'seobulkkit_lnk_upload', 'seobulkkit_lnk_upload_nonce' ); ?>
+			<?php
+			$cur_scope  = ( $has_job && isset( $job['scope'] ) ) ? $job['scope'] : 'page';
+			$cur_remove = ( $has_job && isset( $job['remove_mode'] ) ) ? $job['remove_mode'] : 'hash';
+			?>
 			<p>
 				<strong>Where to fix the links:</strong><br>
-				<label style="margin-right:18px;"><input type="radio" name="seobulkkit_lnk_scope" value="site"> Entire site (content, Elementor header/footer, menus) &mdash; recommended for menu and template links</label><br>
-				<label><input type="radio" name="seobulkkit_lnk_scope" value="page" checked> Only the page named in the CSV</label>
+				<label style="margin-right:18px;"><input type="radio" name="seobulkkit_lnk_scope" value="site"<?php checked( $cur_scope, 'site' ); ?>> Entire site (content, Elementor header/footer, menus) &mdash; recommended for menu and template links</label><br>
+				<label><input type="radio" name="seobulkkit_lnk_scope" value="page"<?php checked( $cur_scope, 'page' ); ?>> Only the page named in the CSV</label>
 			</p>
 			<p>
 				<strong>When a row says Remove:</strong><br>
-				<label style="margin-right:18px;"><input type="radio" name="seobulkkit_lnk_remove_mode" value="unwrap"> Remove the link, keep the visible text</label>
-				<label><input type="radio" name="seobulkkit_lnk_remove_mode" value="hash" checked> Replace the link with <code>#</code></label>
+				<label style="margin-right:18px;"><input type="radio" name="seobulkkit_lnk_remove_mode" value="unwrap"<?php checked( $cur_remove, 'unwrap' ); ?>> Remove the link, keep the visible text</label>
+				<label><input type="radio" name="seobulkkit_lnk_remove_mode" value="hash"<?php checked( $cur_remove, 'hash' ); ?>> Replace the link with <code>#</code></label>
 			</p>
 			<p>
 				<input type="file" name="seobulkkit_lnk_csv" accept=".csv,.xlsx" required>

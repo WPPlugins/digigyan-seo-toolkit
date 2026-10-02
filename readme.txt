@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.30
+Stable tag: 1.6.31
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -108,6 +108,10 @@ The plugin uses a lightweight front-end output buffer to enforce alt text on the
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.31 =
+* Fix: Link Replace site-wide Elementor and menu search now works for relative URLs (e.g. /body-massage/). Previously the domain-extraction step produced an empty string for relative URLs, causing both searches to exit immediately without querying the database.
+* Fix: After loading a CSV, the scope radio (Entire site / Only the page) and remove-mode radio now restore to the values that were selected when the file was loaded, instead of always defaulting to "Only the page".
 
 = 1.6.30 =
 * New: Schema meta box on post/page/product edit screens — lists all stored schema types for the post with View JSON (expands pretty-printed JSON inline) and Remove (deletes that type via AJAX, no page reload). Useful for inspecting and correcting schema per-post without running the batch.
