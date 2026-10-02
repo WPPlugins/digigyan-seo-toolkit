@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, bulk, alt text, broken links, meta
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.32
+Stable tag: 1.6.33
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -108,6 +108,9 @@ The plugin uses a lightweight front-end output buffer to enforce alt text on the
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.6.33 =
+* Fix: Link Replace site-wide Elementor search now finds links stored as absolute URLs even when the source URL entered is a relative path. Elementor encodes all forward slashes as \/ in its stored JSON, so a LIKE seed of "domain.com/path" never matched "domain.com\/path". The fix uses just the URL path (/path) as the LIKE seed so the query finds the post, then passes the full absolute URL to the replacement step which correctly matches the quote-boundary pattern "https:\/\/domain.com\/path\/".
 
 = 1.6.32 =
 * Fix: Link Replace now works when the Source URL in the CSV is a root-relative path (e.g. /body-massage/). Previously, page builders and WordPress store links as absolute URLs internally, so the quote-boundary match inside raw_swap never found the URL. Root-relative paths are now resolved to absolute using home_url() before searching, matching how the data is actually stored.

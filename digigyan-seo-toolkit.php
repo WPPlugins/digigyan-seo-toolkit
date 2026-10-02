@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.32
+ * Version:     1.6.33
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.32' );
+define( 'SEOBULKKIT_VERSION', '1.6.33' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -4103,13 +4103,23 @@ function seobulkkit_lnk_sitewide_elementor( $old_url, $action, $new_url, &$count
 	if ( $seed === '' ) {
 		return;
 	}
+
+	// Elementor serialises its JSON with PHP's default forward-slash escaping, storing
+	// every "/" as "\/". A seed like "tonmaisethong.com/body-massage" therefore never
+	// matches the stored "tonmaisethong.com\/body-massage". Using just the URL path
+	// ("/body-massage") works because the path appears after each "\/" boundary and the
+	// LIKE pattern finds it as a plain substring. seobulkkit_lnk_raw_swap then uses the
+	// full $old_url (which may be absolute) for precise quote-boundary replacement.
+	$path      = wp_parse_url( $old_url, PHP_URL_PATH );
+	$like_seed = ( $path && rtrim( $path, '/' ) !== '' ) ? rtrim( $path, '/' ) : $seed;
+
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation; caching would return stale results.
 	$ids = $wpdb->get_col(
 		$wpdb->prepare(
 			"SELECT DISTINCT post_id FROM {$wpdb->postmeta}
 			 WHERE meta_key IN ('_elementor_data','_elementor_page_settings')
 			 AND meta_value LIKE %s",
-			'%' . $wpdb->esc_like( $seed ) . '%'
+			'%' . $wpdb->esc_like( $like_seed ) . '%'
 		)
 	);
 	foreach ( $ids as $pid ) {
