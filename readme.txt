@@ -1,18 +1,18 @@
 === Digigyan SEO Toolkit ===
 Contributors: vishaldmexpert
-Tags: seo, bulk, alt text, broken links, meta
+Tags: bulk seo toolkit, bulk meta update, bulk alt text update, bulk schema update, bulk seo update
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.6.34
+Stable tag: 1.7.0
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Nine SEO and content tools in one admin page: bulk-edit meta, alt text, links, H1s, schema, find & replace, plus browser-caching and GZIP rules.
+All-in-one bulk SEO toolkit: bulk-edit meta titles, alt text, links, H1s, schema markup, and run find & replace — all via CSV upload. Works with Yoast, Rank Math, AIOSEO, SEOPress, and more.
 
 == Description ==
 
-**Digigyan SEO Toolkit** gives you nine SEO and content tools under one tabbed admin page. No more editing posts one by one — upload a CSV and let the plugin do the heavy lifting.
+**Digigyan SEO Toolkit** gives you ten SEO and content tools under one tabbed admin page. No more editing posts one by one — upload a CSV and let the plugin do the heavy lifting.
 
 = SEO Meta Importer =
 Bulk-update the SEO **meta title** and **meta description** for any public URL on your site: pages, posts, category and tag pages, custom taxonomies, custom post types, and the static front page.
@@ -67,6 +67,16 @@ Bulk-add JSON-LD schema markup by uploading a DOCX or CSV. The schema is stored 
 
 **CSV columns:** URL, Schema JSON (or a DOCX with a Page URL line followed by a JSON-LD script block)
 
+= Media Replace =
+Swap one Media Library image for another across your **entire database** without re-uploading anything. Updates featured images, WooCommerce product galleries, Elementor image widgets, post content, all post meta, and wp_options — including dynamically generated srcset size variants, because it swaps the attachment ID reference, not just the URL string.
+
+* **Replace image sources to clear up space** — swap the attachment ID everywhere it is referenced; the old file can then be safely deleted.
+* **Preview mode (dry run)** — find all references and generate the report without saving any changes to the database.
+* **Serialized data handled automatically** — post meta stored as serialized PHP (theme mods, widget data, builder settings) is updated safely.
+* **Database-wide coverage** — post content, all post meta, Elementor templates (including header/footer), and wp_options are covered in one run.
+
+**CSV columns:** Old Image URL, New Image URL
+
 = Performance =
 Reduce the CSS and JS warnings flagged by SE Ranking and Semrush. Generate **browser-caching** and **GZIP/Brotli** `.htaccess` rules you can copy or apply in one click, and defer non-critical JavaScript. Every optimization can be toggled off to restore the previous state.
 
@@ -82,7 +92,7 @@ Reduce the CSS and JS warnings flagged by SE Ranking and Semrush. Generate **bro
 1. Upload the `digigyan-seo-toolkit` folder to the `/wp-content/plugins/` directory, or install directly through the WordPress plugin screen.
 2. Activate the plugin through the **Plugins** screen in WordPress.
 3. Navigate to **Digigyan SEO Toolkit** in the left admin menu.
-4. Choose a tab (SEO Meta, Alt Text, Link Replace, Anchor Text, H1 Fixer, Find & Replace, Canonical, Schema, or Performance), download its sample file, fill it in, and upload. (Performance has no upload — just toggles.)
+4. Choose a tab (SEO Meta, Alt Text, Link Replace, Anchor Text, H1 Fixer, Find & Replace, Canonical, Schema, Media Replace, or Performance), download its sample file, fill it in, and upload. (Performance has no upload — just toggles.)
 
 == Frequently Asked Questions ==
 
@@ -108,6 +118,9 @@ The plugin uses a lightweight front-end output buffer to enforce alt text on the
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.7.0 =
+* New: Media Replace tab — swap one Media Library image for another across the entire database via CSV. Swaps attachment ID references in featured images (_thumbnail_id) and WooCommerce product galleries (_product_image_gallery), replaces URL strings in post content, Elementor data, all post meta, and wp_options. Includes preview/dry-run mode and a downloadable per-image report.
 
 = 1.6.34 =
 * Fix: Link Replace now correctly matches and replaces Elementor links. The PCRE pattern used `#` as its delimiter, but the optional URL-fragment trail `(?:#...)` also contained a literal `#` which PCRE misread as the end of the pattern, causing a PREG_INTERNAL_ERROR on every call and silently skipping all replacements. Changed the delimiter to `~`, which never appears in this context.
@@ -283,7 +296,7 @@ The plugin uses a lightweight front-end output buffer to enforce alt text on the
 
 = 1.3.7 =
 * Fix: Link Replace, Alt Text, Anchor Text, Find & Replace, Canonical URL, and H1 Fixer jobs now purge known page-cache plugins (WP Fastest Cache, W3 Total Cache, WP Super Cache, LiteSpeed Cache, Autoptimize) when a batch finishes, matching what the SEO Meta and Schema tools already did. Previously the database was updated correctly (and the report showed "Updated"/"Fixed"), but a caching plugin could keep serving the old cached page, making it look like nothing changed on the live site.
-* Improved: redesigned the admin dashboard — icon header, pill-style tab navigation with per-tool icons, card-based panels, and polished progress bars/info boxes across all nine tools.
+* Improved: redesigned the admin dashboard — icon header, pill-style tab navigation with per-tool icons, card-based panels, and polished progress bars/info boxes across all tools.
 
 = 1.0.0 =
 * Initial release.

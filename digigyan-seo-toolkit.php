@@ -2,8 +2,8 @@
 /**
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
- * Description: Nine SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, and find & replace via CSV/DOCX, plus performance (minify, browser caching, GZIP).
- * Version:     1.6.34
+ * Description: Ten SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, and performance (minify, browser caching, GZIP) via CSV upload.
+ * Version:     1.7.0
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.6.34' );
+define( 'SEOBULKKIT_VERSION', '1.7.0' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -100,8 +100,8 @@ function seobulkkit_render_page() {
 	if ( ! current_user_can( 'manage_options' ) ) {
 		return;
 	}
-	$tabs   = array( 'meta' => 'SEO Meta', 'alt' => 'Alt Text', 'links' => 'Link Replace', 'anchor' => 'Anchor Text Fixer', 'h1' => 'H1 Fixer', 'fnr' => 'Find & Replace', 'canonical' => 'Canonical', 'schema' => 'Schema', 'perf' => 'Performance' );
-	$icons  = array( 'meta' => 'dashicons-edit-page', 'alt' => 'dashicons-format-image', 'links' => 'dashicons-admin-links', 'anchor' => 'dashicons-editor-insertmore', 'h1' => 'dashicons-heading', 'fnr' => 'dashicons-search', 'canonical' => 'dashicons-admin-site-alt3', 'schema' => 'dashicons-editor-code', 'perf' => 'dashicons-performance' );
+	$tabs   = array( 'meta' => 'SEO Meta', 'alt' => 'Alt Text', 'links' => 'Link Replace', 'anchor' => 'Anchor Text Fixer', 'h1' => 'H1 Fixer', 'fnr' => 'Find & Replace', 'canonical' => 'Canonical', 'schema' => 'Schema', 'media' => 'Media Replace', 'perf' => 'Performance' );
+	$icons  = array( 'meta' => 'dashicons-edit-page', 'alt' => 'dashicons-format-image', 'links' => 'dashicons-admin-links', 'anchor' => 'dashicons-editor-insertmore', 'h1' => 'dashicons-heading', 'fnr' => 'dashicons-search', 'canonical' => 'dashicons-admin-site-alt3', 'schema' => 'dashicons-editor-code', 'media' => 'dashicons-images-alt2', 'perf' => 'dashicons-performance' );
 	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tab switcher; value is allowlisted against $tabs array.
 	$active = ( isset( $_GET['tab'] ) && isset( $tabs[ $_GET['tab'] ] ) ) ? sanitize_key( $_GET['tab'] ) : 'meta';
 
@@ -137,6 +137,8 @@ function seobulkkit_render_page() {
 		seobulkkit_canonical_render_admin_page();
 	} elseif ( $active === 'schema' ) {
 		seobulkkit_schema_render_admin_page();
+	} elseif ( $active === 'media' ) {
+		seobulkkit_media_render_admin_page();
 	} elseif ( $active === 'perf' ) {
 		seobulkkit_perf_render_admin_page();
 	} else {
@@ -556,6 +558,23 @@ function seobulkkit_tab_help( $active ) {
 		echo '</ul>';
 		echo '<p style="color:#d63638;"><strong>Note:</strong> Browser caching and GZIP rules only work on Apache servers with <code>mod_expires</code> and <code>mod_deflate</code> enabled. For Nginx, the equivalent server-block directives are shown as a reference snippet.</p>';
 
+	} elseif ( $active === 'media' ) {
+		echo '<h2 style="margin-top:0;">Media Replace &ndash; how it works</h2>';
+		echo '<p>Swap one Media Library image for another across your <strong>entire database</strong> without re-uploading anything. It updates the attachment record references so WooCommerce galleries, featured images, Elementor widgets, post content, post meta, and wp_options all point to the new image &mdash; including the srcset size variants, because WordPress builds the srcset from the attachment record, not from stored HTML.</p>';
+		echo '<ul style="list-style:disc;margin:0 0 10px 22px;">';
+		echo '<li><strong>Replace image sources to clear up space</strong> &mdash; swap the old attachment ID everywhere it is referenced; the old file can then be safely deleted from the media library.</li>';
+		echo '<li><strong>Preview changes before saving</strong> &mdash; tick &ldquo;Preview only&rdquo; to do a dry run that shows every location that would be updated, with nothing written to the database.</li>';
+		echo '<li><strong>Serialized data handled automatically</strong> &mdash; post meta stored as serialized PHP arrays (theme mods, widget data, builder settings) is read and updated safely.</li>';
+		echo '<li><strong>Database-wide coverage</strong> &mdash; post content, all post meta (WooCommerce, Divi, Beaver Builder, WPBakery, ACF), Elementor templates including header and footer, and wp_options are all covered in one run.</li>';
+		echo '</ul>';
+		echo '<p style="margin-bottom:4px;"><strong>CSV columns (header names auto-detected):</strong></p>';
+		echo '<ol style="margin-top:0;">';
+		echo '<li><strong>Old Image URL</strong> &mdash; the full URL of the image currently in use. Must exist in the Media Library.</li>';
+		echo '<li><strong>New Image URL</strong> &mdash; the full URL of the replacement image. Must already be uploaded to the Media Library.</li>';
+		echo '</ol>';
+		echo '<p>Both images must be in your Media Library before running. The run updates every reference &mdash; featured images, WooCommerce product galleries, Elementor image widgets, page content &mdash; from the old attachment to the new one. Clear caches afterwards.</p>';
+		echo '<p style="margin-bottom:0;"><a href="' . esc_url( $sample( 'seobulkkit_sample_media' ) ) . '" class="button button-secondary">Download sample CSV</a></p>';
+
 	} else {
 		echo '<h2 style="margin-top:0;">SEO Meta &ndash; how it works</h2>';
 		echo '<p>Bulk-update the SEO <strong>meta title</strong>, <strong>meta description</strong>, and <strong>focus keyword</strong> for any public URL: pages, posts, category and tag pages, custom taxonomies, custom post types, and the static front page. It writes to whichever SEO plugins are active (Yoast, Rank Math, All in One SEO, SEOPress, SmartCrawl, The SEO Framework, SiteSEO, BeyondSEO), so output stays consistent.</p>';
@@ -585,6 +604,7 @@ add_action( 'admin_post_seobulkkit_sample_anchor', function () { seobulkkit_send
 add_action( 'admin_post_seobulkkit_sample_h1', function () { seobulkkit_send_sample( 'h1' ); } );
 add_action( 'admin_post_seobulkkit_sample_fnr', function () { seobulkkit_send_sample( 'fnr' ); } );
 add_action( 'admin_post_seobulkkit_sample_schema_csv', function () { seobulkkit_send_sample( 'schema' ); } );
+add_action( 'admin_post_seobulkkit_sample_media', function () { seobulkkit_send_sample( 'media' ); } );
 
 /* ============================================================
  * SAMPLE DOCX DOWNLOADS (admin only)
@@ -782,7 +802,7 @@ function seobulkkit_send_sample( $which ) {
 	}
 	check_admin_referer( 'seobulkkit_sample' );
 
-	$names = array( 'meta' => 'sample-seo-meta.csv', 'alt' => 'sample-alt-text.csv', 'links' => 'sample-link-fixer.csv', 'anchor' => 'sample-anchor-text-fixer.csv', 'h1' => 'sample-h1-fixer.csv', 'fnr' => 'sample-find-replace.csv', 'schema' => 'sample-schema.csv' );
+	$names = array( 'meta' => 'sample-seo-meta.csv', 'alt' => 'sample-alt-text.csv', 'links' => 'sample-link-fixer.csv', 'anchor' => 'sample-anchor-text-fixer.csv', 'h1' => 'sample-h1-fixer.csv', 'fnr' => 'sample-find-replace.csv', 'schema' => 'sample-schema.csv', 'media' => 'sample-media-replace.csv' );
 	$name  = isset( $names[ $which ] ) ? $names[ $which ] : 'sample.csv';
 
 	while ( ob_get_level() ) {
@@ -827,6 +847,10 @@ function seobulkkit_send_sample( $which ) {
 		fputcsv( $out, array( 'https://example.com/contact/', 'Summer sale ends Sunday', 'Summer sale ends Monday', '', '', '', 'yes' ) );
 		fputcsv( $out, array( 'https://example.com/page/', '', '', 'http://old-domain.com/page', 'https://new-domain.com/page', 'Visit our new page', '' ) );
 		fputcsv( $out, array( 'https://example.com/blog/', '', '', 'https://partner-site.com/old', 'https://partner-site.com/new', '', '' ) );
+	} elseif ( $which === 'media' ) {
+		fputcsv( $out, array( 'Old Image URL', 'New Image URL' ) );
+		fputcsv( $out, array( 'https://example.com/wp-content/uploads/2024/01/old-product-photo.jpg', 'https://example.com/wp-content/uploads/2025/01/new-product-photo.webp' ) );
+		fputcsv( $out, array( 'https://example.com/wp-content/uploads/2024/01/old-hero-image.jpg', 'https://example.com/wp-content/uploads/2025/01/new-hero-image.webp' ) );
 	} elseif ( $which === 'schema' ) {
 		fputcsv( $out, array( 'URL', 'Schema JSON' ) );
 		fputcsv( $out, array( 'https://example.com/contact/', '{"@context":"https://schema.org","@type":"LocalBusiness","name":"Example Business","url":"https://example.com/contact/","telephone":"+1-555-0100"}' ) );
@@ -9844,3 +9868,826 @@ add_action( 'wp_ajax_seobulkkit_meta_visibility_batch', function () {
 	fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 	wp_send_json_success( array( 'processed' => $processed ) );
 } );
+
+/* ============================================================
+ * TAB 10: MEDIA REPLACE
+ * ============================================================ */
+define( 'SEOBULKKIT_MEDIA_OPTION_KEY', 'seobulkkit_media_job' );
+define( 'SEOBULKKIT_MEDIA_AJAX_ACTION', 'seobulkkit_media_process_batch' );
+define( 'SEOBULKKIT_MEDIA_DEFAULT_BATCH', 3 );
+
+/**
+ * Swap old attachment ID for new in every _product_image_gallery postmeta row
+ * that references the old ID. The value is a comma-separated list of IDs.
+ *
+ * @param int  $old_id Old attachment post ID.
+ * @param int  $new_id New attachment post ID.
+ * @param int  &$count Reference counter incremented per updated row.
+ * @param bool $preview True = find only, do not write.
+ * @return array List of post IDs that were (or would be) updated.
+ */
+function seobulkkit_media_gallery_id_replace( $old_id, $new_id, &$count, $preview = false ) {
+	global $wpdb;
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation.
+	$rows = $wpdb->get_results(
+		$wpdb->prepare(
+			"SELECT post_id, meta_id, meta_value FROM {$wpdb->postmeta}
+			 WHERE meta_key = '_product_image_gallery'
+			 AND meta_value LIKE %s",
+			'%' . $wpdb->esc_like( (string) $old_id ) . '%'
+		)
+	);
+	$updated = array();
+	foreach ( $rows as $row ) {
+		$ids     = array_map( 'intval', explode( ',', $row->meta_value ) );
+		$new_ids = array_map( function ( $id ) use ( $old_id, $new_id ) {
+			return ( $id === $old_id ) ? $new_id : $id;
+		}, $ids );
+		if ( $new_ids === $ids ) {
+			continue;
+		}
+		$updated[] = (int) $row->post_id;
+		if ( ! $preview ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation.
+			$wpdb->update(
+				$wpdb->postmeta,
+				array( 'meta_value' => implode( ',', $new_ids ) ),
+				array( 'meta_id' => $row->meta_id ),
+				array( '%s' ),
+				array( '%d' )
+			);
+			clean_post_cache( (int) $row->post_id );
+		}
+		$count++;
+	}
+	return $updated;
+}
+
+/**
+ * Swap _thumbnail_id for a single post (preview-aware wrapper).
+ * Returns the number of posts that would be / were updated.
+ */
+function seobulkkit_media_thumbnail_id_replace( $old_id, $new_id, &$count, $preview = false ) {
+	global $wpdb;
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch operation.
+	$post_ids = $wpdb->get_col(
+		$wpdb->prepare(
+			"SELECT post_id FROM {$wpdb->postmeta}
+			 WHERE meta_key = '_thumbnail_id' AND meta_value = %s",
+			(string) $old_id
+		)
+	);
+	if ( ! $preview ) {
+		foreach ( $post_ids as $pid ) {
+			update_post_meta( (int) $pid, '_thumbnail_id', (string) $new_id );
+			clean_post_cache( (int) $pid );
+		}
+	}
+	$count += count( $post_ids );
+	return $post_ids;
+}
+
+/* ============================================================
+ * MEDIA REPLACE: upload handler
+ * ============================================================ */
+function seobulkkit_media_handle_upload() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return 'You do not have permission to do this.';
+	}
+	if ( ! isset( $_POST['seobulkkit_media_upload_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['seobulkkit_media_upload_nonce'] ) ), 'seobulkkit_media_upload' ) ) {
+		return 'Security check failed. Please reload and try again.';
+	}
+	if ( empty( $_FILES['seobulkkit_media_csv']['tmp_name'] ) ) {
+		return 'No file was uploaded.';
+	}
+	$name = isset( $_FILES['seobulkkit_media_csv']['name'] ) ? sanitize_file_name( wp_unslash( $_FILES['seobulkkit_media_csv']['name'] ) ) : 'media.csv';
+	if ( ! preg_match( '/\.(csv)$/i', $name ) ) {
+		return 'Please upload a .csv file.';
+	}
+
+	$upload = seobulkkit_handle_csv_upload( 'seobulkkit_media_csv' );
+	if ( is_wp_error( $upload ) ) {
+		return $upload->get_error_message();
+	}
+	$dest = $upload['file'];
+	$dest_dir = dirname( $dest );
+
+	// Normalize line endings and strip BOM.
+	$raw = file_get_contents( $dest ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+	if ( $raw !== false ) {
+		$raw = preg_replace( '/^\xEF\xBB\xBF/', '', $raw );
+		$raw = str_replace( array( "\r\n", "\r" ), "\n", $raw );
+		file_put_contents( $dest, $raw ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+	}
+
+	$idx_old    = 0;
+	$idx_new    = 1;
+	$has_header = false;
+	$total      = 0;
+
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+	if ( ( $fh = fopen( $dest, 'r' ) ) !== false ) {
+		$first = fgetcsv( $fh );
+		if ( $first !== false ) {
+			$cell0     = isset( $first[0] ) ? strtolower( trim( $first[0] ) ) : '';
+			$looks_url = ( strpos( $cell0, 'http' ) === 0 );
+			if ( ! $looks_url ) {
+				$has_header = true;
+				foreach ( $first as $i => $head ) {
+					$h = strtolower( trim( $head ) );
+					if ( strpos( $h, 'new' ) !== false || strpos( $h, 'replace' ) !== false ) {
+						$idx_new = $i;
+					} elseif ( strpos( $h, 'old' ) !== false || strpos( $h, 'current' ) !== false || strpos( $h, 'existing' ) !== false ) {
+						$idx_old = $i;
+					}
+				}
+			} else {
+				$total++;
+			}
+		}
+		while ( fgetcsv( $fh ) !== false ) {
+			$total++;
+		}
+		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	if ( $total < 1 ) {
+		wp_delete_file( $dest );
+		return 'The CSV appears to be empty.';
+	}
+
+	$batch   = isset( $_POST['seobulkkit_media_batch'] ) ? max( 1, (int) $_POST['seobulkkit_media_batch'] ) : SEOBULKKIT_MEDIA_DEFAULT_BATCH;
+	$preview = isset( $_POST['seobulkkit_media_preview'] ) && $_POST['seobulkkit_media_preview'] === '1';
+
+	$report = trailingslashit( $dest_dir ) . 'report-media-' . time() . '.csv';
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+	if ( ( $rh = fopen( $report, 'w' ) ) !== false ) {
+		fwrite( $rh, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+		fputcsv( $rh, array( 'Old Image URL', 'New Image URL', 'Old Attachment ID', 'New Attachment ID', 'Thumbnail ID Swaps', 'Gallery ID Swaps', 'URL Replacements', 'Status', 'Notes' ) );
+		fclose( $rh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+
+	update_option( SEOBULKKIT_MEDIA_OPTION_KEY, array(
+		'file'       => $dest,
+		'report'     => $report,
+		'has_header' => $has_header,
+		'idx_old'    => $idx_old,
+		'idx_new'    => $idx_new,
+		'preview'    => $preview,
+		'total'      => $total,
+		'offset'     => 0,
+		'replaced'   => 0,
+		'skipped'    => 0,
+		'not_found'  => array(),
+		'batch'      => $batch,
+		'started'    => time(),
+		'done'       => false,
+	), false );
+
+	$mode = $preview ? 'PREVIEW (dry run, no changes saved)' : 'LIVE (changes will be saved)';
+	return 'CSV loaded. ' . $total . ' row(s) detected. Mode: ' . $mode;
+}
+
+/* ============================================================
+ * MEDIA REPLACE: AJAX batch processor
+ * ============================================================ */
+add_action( 'wp_ajax_' . SEOBULKKIT_MEDIA_AJAX_ACTION, function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_send_json_error( 'permission' );
+	}
+	check_ajax_referer( 'seobulkkit_media_batch', 'nonce' );
+
+	$job = get_option( SEOBULKKIT_MEDIA_OPTION_KEY );
+	if ( ! $job || empty( $job['file'] ) || ! file_exists( $job['file'] ) ) {
+		wp_send_json_error( 'no-job' );
+	}
+	if ( ! empty( $job['done'] ) ) {
+		wp_send_json_success( seobulkkit_media_progress_payload( $job ) );
+	}
+
+	$batch_size  = max( 1, (int) $job['batch'] );
+	$start_index = (int) $job['offset'];
+	$skip_header = ! empty( $job['has_header'] );
+	$io          = (int) $job['idx_old'];
+	$in          = (int) $job['idx_new'];
+	$preview     = ! empty( $job['preview'] );
+
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+	$fh = fopen( $job['file'], 'r' );
+	if ( ! $fh ) {
+		wp_send_json_error( 'open-fail' );
+	}
+	if ( $skip_header ) {
+		fgetcsv( $fh );
+	}
+	$row_index = 0;
+	while ( $row_index < $start_index && fgetcsv( $fh ) !== false ) {
+		$row_index++;
+	}
+
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+	$rh = ! empty( $job['report'] ) ? fopen( $job['report'], 'a' ) : false;
+
+	$batch_log = array();
+	$processed = 0;
+
+	while ( $processed < $batch_size && ( $row = fgetcsv( $fh ) ) !== false ) {
+		$row_index++;
+		$processed++;
+
+		$old_url = isset( $row[ $io ] ) ? trim( $row[ $io ] ) : '';
+		$new_url = isset( $row[ $in ] ) ? trim( $row[ $in ] ) : '';
+
+		if ( $old_url === '' || $new_url === '' ) {
+			$job['skipped']++;
+			if ( $rh ) {
+				fputcsv( $rh, array( $old_url, $new_url, '', '', 0, 0, 0, 'Skipped', 'Missing URL in row' ) );
+			}
+			$batch_log[] = array( 'url' => $old_url ?: '(blank)', 'status' => 'skipped', 'msg' => 'Missing URL' );
+			continue;
+		}
+
+		$old_id = seobulkkit_lnk_attachment_id_from_url( $old_url );
+		$new_id = seobulkkit_lnk_attachment_id_from_url( $new_url );
+
+		if ( ! $old_id ) {
+			$job['not_found'][] = $old_url . ' (not in Media Library)';
+			if ( $rh ) {
+				fputcsv( $rh, array( $old_url, $new_url, 'not found', $new_id ?: 'not found', 0, 0, 0, 'Not found', 'Old image not found in Media Library' ) );
+			}
+			$batch_log[] = array( 'url' => $old_url, 'status' => 'not_found', 'msg' => 'Old image not found in Media Library' );
+			continue;
+		}
+		if ( ! $new_id ) {
+			$job['not_found'][] = $new_url . ' (not in Media Library)';
+			if ( $rh ) {
+				fputcsv( $rh, array( $old_url, $new_url, $old_id, 'not found', 0, 0, 0, 'Not found', 'New image not found in Media Library - upload it first' ) );
+			}
+			$batch_log[] = array( 'url' => $old_url, 'status' => 'not_found', 'msg' => 'New image not in Media Library' );
+			continue;
+		}
+		if ( $old_id === $new_id ) {
+			$job['skipped']++;
+			if ( $rh ) {
+				fputcsv( $rh, array( $old_url, $new_url, $old_id, $new_id, 0, 0, 0, 'Skipped', 'Same attachment ID' ) );
+			}
+			$batch_log[] = array( 'url' => $old_url, 'status' => 'skipped', 'msg' => 'Old and new resolve to same attachment' );
+			continue;
+		}
+
+		// --- Attachment ID swaps ---
+		$thumb_count   = 0;
+		$gallery_count = 0;
+		seobulkkit_media_thumbnail_id_replace( $old_id, $new_id, $thumb_count, $preview );
+		seobulkkit_media_gallery_id_replace( $old_id, $new_id, $gallery_count, $preview );
+
+		// --- URL string replacements (content, Elementor, postmeta, wp_options) ---
+		// Reset the shared change log so we get a fresh count for this row.
+		$GLOBALS['seobulkkit_lnk_change_log'] = array();
+		$url_changed = 0;
+
+		if ( ! $preview ) {
+			seobulkkit_lnk_sitewide_content( $old_url, 'replace', $new_url, $url_changed );
+			seobulkkit_lnk_sitewide_elementor( $old_url, 'replace', $new_url, $url_changed );
+			seobulkkit_lnk_sitewide_postmeta( $old_url, $new_url, $url_changed );
+			seobulkkit_lnk_sitewide_wp_options( $old_url, $new_url, $url_changed );
+		} else {
+			// Preview: count occurrences without writing.
+			global $wpdb;
+			$seed = seobulkkit_lnk_like_seed( $old_url );
+			if ( $seed !== '' ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$url_changed += (int) $wpdb->get_var( $wpdb->prepare(
+					"SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_content LIKE %s AND post_status NOT IN ('auto-draft','revision')",
+					'%' . $wpdb->esc_like( $seed ) . '%'
+				) );
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$url_changed += (int) $wpdb->get_var( $wpdb->prepare(
+					"SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_value LIKE %s",
+					'%' . $wpdb->esc_like( $seed ) . '%'
+				) );
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$url_changed += (int) $wpdb->get_var( $wpdb->prepare(
+					"SELECT COUNT(*) FROM {$wpdb->options} WHERE option_value LIKE %s AND option_name NOT LIKE %s AND option_name NOT LIKE %s",
+					'%' . $wpdb->esc_like( $seed ) . '%',
+					'_transient_%',
+					'seobulkkit_%'
+				) );
+			}
+		}
+
+		$total_changes = $thumb_count + $gallery_count + $url_changed;
+
+		if ( $total_changes === 0 ) {
+			$job['not_found'][] = $old_url . ' (no references found)';
+			if ( $rh ) {
+				fputcsv( $rh, array( $old_url, $new_url, $old_id, $new_id, 0, 0, 0, 'Not found', 'No references to this image found anywhere' ) );
+			}
+			$batch_log[] = array( 'url' => $old_url, 'status' => 'not_found', 'msg' => 'No references found anywhere' );
+			continue;
+		}
+
+		$status_label = $preview ? 'Preview' : 'Replaced';
+		$job['replaced']++;
+		if ( $rh ) {
+			fputcsv( $rh, array( $old_url, $new_url, $old_id, $new_id, $thumb_count, $gallery_count, $url_changed, $status_label,
+				$thumb_count . ' featured image(s), ' . $gallery_count . ' gallery(s), ' . $url_changed . ' URL string(s)' ) );
+		}
+		$batch_log[] = array(
+			'url'    => $old_url,
+			'status' => $preview ? 'preview' : 'replaced',
+			'msg'    => ( $preview ? '[Preview] Would update: ' : 'Updated: ' ) .
+				$thumb_count . ' featured image(s), ' . $gallery_count . ' gallery(s), ' . $url_changed . ' URL string(s)',
+		);
+	}
+
+	if ( $rh ) {
+		fclose( $rh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+	}
+	fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+
+	$job['offset'] = $row_index;
+	if ( $row_index >= (int) $job['total'] ) {
+		$job['done'] = true;
+		if ( ! $preview ) {
+			seobulkkit_clear_page_caches();
+		}
+	}
+
+	update_option( SEOBULKKIT_MEDIA_OPTION_KEY, $job, false );
+
+	$payload         = seobulkkit_media_progress_payload( $job );
+	$payload['rows'] = $batch_log;
+	wp_send_json_success( $payload );
+} );
+
+function seobulkkit_media_progress_payload( $job ) {
+	$total = max( 1, (int) $job['total'] );
+	return array(
+		'total'     => (int) $job['total'],
+		'offset'    => (int) $job['offset'],
+		'replaced'  => (int) $job['replaced'],
+		'skipped'   => (int) $job['skipped'],
+		'not_found' => array_values( $job['not_found'] ),
+		'percent'   => min( 100, round( ( (int) $job['offset'] / $total ) * 100 ) ),
+		'done'      => ! empty( $job['done'] ),
+		'preview'   => ! empty( $job['preview'] ),
+	);
+}
+
+/* ============================================================
+ * MEDIA REPLACE: reset / download report
+ * ============================================================ */
+function seobulkkit_media_clear_job() {
+	$job = get_option( SEOBULKKIT_MEDIA_OPTION_KEY );
+	if ( $job && ! empty( $job['file'] ) && file_exists( $job['file'] ) ) {
+		wp_delete_file( $job['file'] );
+	}
+	if ( $job && ! empty( $job['report'] ) && file_exists( $job['report'] ) ) {
+		wp_delete_file( $job['report'] );
+	}
+	delete_option( SEOBULKKIT_MEDIA_OPTION_KEY );
+}
+
+add_action( 'admin_post_seobulkkit_media_download_report', function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Permission denied.' );
+	}
+	check_admin_referer( 'seobulkkit_media_download' );
+	$job = get_option( SEOBULKKIT_MEDIA_OPTION_KEY );
+	if ( ! $job || empty( $job['report'] ) || ! file_exists( $job['report'] ) ) {
+		wp_die( 'No report available yet. Load a CSV and run first.' );
+	}
+	while ( ob_get_level() ) {
+		ob_end_clean();
+	}
+	nocache_headers();
+	header( 'Content-Type: text/csv; charset=utf-8' );
+	$_domain = wp_parse_url( home_url(), PHP_URL_HOST );
+	$_mode   = ! empty( $job['preview'] ) ? '-Preview' : '';
+	header( 'Content-Disposition: attachment; filename="' . $_domain . '-Media_Replace' . $_mode . '_Status-' . wp_date( 'Y-m-d' ) . '.csv"' );
+	$_csv_data = rtrim( file_get_contents( $job['report'] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+	header( 'Content-Length: ' . strlen( $_csv_data ) );
+	echo $_csv_data; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	exit;
+} );
+
+/* ============================================================
+ * MEDIA REPLACE: single-file replace handler
+ * ============================================================ */
+
+/**
+ * Handle the "Replace a Single Media File" form submission.
+ * Returns a string result message (success or error).
+ */
+function seobulkkit_media_single_replace() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return array( 'error', 'You do not have permission to do this.' );
+	}
+	if ( ! isset( $_POST['seobulkkit_media_single_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['seobulkkit_media_single_nonce'] ) ), 'seobulkkit_media_single' ) ) {
+		return array( 'error', 'Security check failed. Please reload and try again.' );
+	}
+	if ( empty( $_FILES['seobulkkit_media_new_file']['tmp_name'] ) ) {
+		return array( 'error', 'No file was uploaded.' );
+	}
+
+	$attachment_input = isset( $_POST['seobulkkit_media_attachment'] ) ? sanitize_text_field( wp_unslash( $_POST['seobulkkit_media_attachment'] ) ) : '';
+	if ( $attachment_input === '' ) {
+		return array( 'error', 'Please enter the URL or ID of the image to replace.' );
+	}
+
+	// Resolve attachment ID.
+	if ( is_numeric( $attachment_input ) ) {
+		$attachment_id = (int) $attachment_input;
+	} else {
+		$attachment_id = seobulkkit_lnk_attachment_id_from_url( $attachment_input );
+	}
+	if ( ! $attachment_id || get_post_type( $attachment_id ) !== 'attachment' ) {
+		return array( 'error', 'Image not found in the Media Library. Check the URL or ID and try again.' );
+	}
+
+	$mode      = ( isset( $_POST['seobulkkit_media_replace_mode'] ) && $_POST['seobulkkit_media_replace_mode'] === 'new_name' ) ? 'new_name' : 'keep_name';
+	$date_mode = isset( $_POST['seobulkkit_media_date_mode'] ) ? sanitize_text_field( wp_unslash( $_POST['seobulkkit_media_date_mode'] ) ) : 'keep';
+	$custom_date_raw = isset( $_POST['seobulkkit_media_custom_date'] ) ? sanitize_text_field( wp_unslash( $_POST['seobulkkit_media_custom_date'] ) ) : '';
+
+	$old_path      = get_attached_file( $attachment_id );
+	$old_url       = wp_get_attachment_url( $attachment_id );
+	$old_post      = get_post( $attachment_id );
+	$uploaded_name = isset( $_FILES['seobulkkit_media_new_file']['name'] ) ? sanitize_file_name( wp_unslash( $_FILES['seobulkkit_media_new_file']['name'] ) ) : '';
+	$uploaded_tmp  = $_FILES['seobulkkit_media_new_file']['tmp_name']; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- used as file path only.
+
+	if ( ! $old_path || ! file_exists( $old_path ) ) {
+		return array( 'error', 'Could not find the original file on disk (' . esc_html( $old_path ) . '). The attachment record exists but the file is missing.' );
+	}
+
+	require_once ABSPATH . 'wp-admin/includes/image.php';
+	require_once ABSPATH . 'wp-admin/includes/file.php';
+
+	// Determine the date to use for the upload directory (for new_name mode).
+	if ( $date_mode === 'now' ) {
+		$time_for_dir = current_time( 'mysql' );
+	} elseif ( $date_mode === 'custom' && $custom_date_raw !== '' ) {
+		$time_for_dir = $custom_date_raw;
+	} else {
+		// Keep original date: derive from old file path (YYYY/MM folder).
+		$time_for_dir = $old_post ? $old_post->post_date : current_time( 'mysql' );
+	}
+
+	if ( $mode === 'keep_name' ) {
+		// Just overwrite the file on disk; keep same filename, same attachment ID, same URLs.
+		if ( ! @copy( $uploaded_tmp, $old_path ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return array( 'error', 'Could not write the new file to ' . esc_html( $old_path ) . '. Check server file permissions.' );
+		}
+		// Delete old thumbnail sizes so they get regenerated clean.
+		$old_meta = wp_get_attachment_metadata( $attachment_id );
+		if ( $old_meta && ! empty( $old_meta['sizes'] ) ) {
+			$upload_dir = trailingslashit( dirname( $old_path ) );
+			foreach ( $old_meta['sizes'] as $size_data ) {
+				if ( ! empty( $size_data['file'] ) ) {
+					$size_file = $upload_dir . $size_data['file'];
+					if ( file_exists( $size_file ) ) {
+						wp_delete_file( $size_file );
+					}
+				}
+			}
+		}
+		// Regenerate metadata and thumbnails.
+		$new_meta = wp_generate_attachment_metadata( $attachment_id, $old_path );
+		wp_update_attachment_metadata( $attachment_id, $new_meta );
+
+		// Update date if requested.
+		if ( $date_mode !== 'keep' ) {
+			$new_date = ( $date_mode === 'custom' && $custom_date_raw !== '' )
+				? date_i18n( 'Y-m-d H:i:s', strtotime( $custom_date_raw ) )
+				: current_time( 'mysql' );
+			global $wpdb;
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->update(
+				$wpdb->posts,
+				array( 'post_date' => $new_date, 'post_date_gmt' => get_gmt_from_date( $new_date ) ),
+				array( 'ID' => $attachment_id ),
+				array( '%s', '%s' ),
+				array( '%d' )
+			);
+			clean_post_cache( $attachment_id );
+		}
+
+		return array( 'success', 'File replaced successfully. The attachment URL and all existing links remain unchanged. Thumbnails have been regenerated.' );
+
+	} else {
+		// New name mode: upload file to the determined folder, update attachment record, update all links.
+		$upload_dir_info = wp_upload_dir( $time_for_dir );
+		if ( ! empty( $upload_dir_info['error'] ) ) {
+			return array( 'error', 'Upload directory error: ' . $upload_dir_info['error'] );
+		}
+
+		// Ensure no filename collision.
+		$new_filename = wp_unique_filename( $upload_dir_info['path'], $uploaded_name );
+		$new_path     = trailingslashit( $upload_dir_info['path'] ) . $new_filename;
+		$new_url      = trailingslashit( $upload_dir_info['url'] ) . $new_filename;
+
+		if ( ! @copy( $uploaded_tmp, $new_path ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return array( 'error', 'Could not write the new file to ' . esc_html( $new_path ) . '. Check server file permissions.' );
+		}
+
+		// Update attachment record: guid, post_mime_type, post_date.
+		$mime = wp_check_filetype( $new_filename );
+		$update_data = array(
+			'guid'           => $new_url,
+			'post_mime_type' => $mime['type'] ? $mime['type'] : $old_post->post_mime_type,
+		);
+		if ( $date_mode !== 'keep' ) {
+			$new_date = ( $date_mode === 'custom' && $custom_date_raw !== '' )
+				? date_i18n( 'Y-m-d H:i:s', strtotime( $custom_date_raw ) )
+				: current_time( 'mysql' );
+			$update_data['post_date']     = $new_date;
+			$update_data['post_date_gmt'] = get_gmt_from_date( $new_date );
+		}
+
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->update( $wpdb->posts, $update_data, array( 'ID' => $attachment_id ), null, array( '%d' ) );
+		clean_post_cache( $attachment_id );
+
+		// Update _wp_attached_file to the new relative path.
+		$new_relative = _wp_relative_upload_path( $new_path );
+		update_post_meta( $attachment_id, '_wp_attached_file', $new_relative );
+
+		// Delete old thumbnail size files.
+		$old_meta = wp_get_attachment_metadata( $attachment_id );
+		if ( $old_meta && ! empty( $old_meta['sizes'] ) ) {
+			$old_thumb_dir = trailingslashit( dirname( $old_path ) );
+			foreach ( $old_meta['sizes'] as $size_data ) {
+				if ( ! empty( $size_data['file'] ) ) {
+					$size_file = $old_thumb_dir . $size_data['file'];
+					if ( file_exists( $size_file ) ) {
+						wp_delete_file( $size_file );
+					}
+				}
+			}
+		}
+
+		// Regenerate thumbnails for the new file.
+		$new_meta = wp_generate_attachment_metadata( $attachment_id, $new_path );
+		wp_update_attachment_metadata( $attachment_id, $new_meta );
+
+		// Update all URL references sitewide (old URL -> new URL).
+		$GLOBALS['seobulkkit_lnk_change_log'] = array();
+		$url_changed = 0;
+		seobulkkit_lnk_sitewide_content( $old_url, 'replace', $new_url, $url_changed );
+		seobulkkit_lnk_sitewide_elementor( $old_url, 'replace', $new_url, $url_changed );
+		seobulkkit_lnk_sitewide_postmeta( $old_url, $new_url, $url_changed );
+		seobulkkit_lnk_sitewide_wp_options( $old_url, $new_url, $url_changed );
+		seobulkkit_clear_page_caches();
+
+		return array( 'success', 'File replaced. New filename: <strong>' . esc_html( $new_filename ) . '</strong>. ' . $url_changed . ' URL reference(s) updated across the database. Old file path: ' . esc_html( basename( $old_path ) ) . ' &rarr; ' . esc_html( $new_filename ) . '.' );
+	}
+}
+
+/* ============================================================
+ * MEDIA REPLACE: admin page
+ * ============================================================ */
+function seobulkkit_media_render_admin_page() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+
+	$notice = '';
+
+	if ( isset( $_POST['seobulkkit_media_reset'] ) && check_admin_referer( 'seobulkkit_media_reset', 'seobulkkit_media_reset_nonce' ) ) {
+		seobulkkit_media_clear_job();
+		$notice = '<div class="notice notice-info"><p>Previous job cleared.</p></div>';
+	}
+
+	if ( isset( $_POST['seobulkkit_media_do_upload'] ) ) {
+		$result = seobulkkit_media_handle_upload();
+		if ( is_string( $result ) && strpos( $result, 'CSV loaded' ) === 0 ) {
+			$notice = '<div class="notice notice-success"><p>' . esc_html( $result ) . ' The run starts automatically below.</p></div>';
+		} else {
+			$notice = '<div class="notice notice-error"><p>' . esc_html( $result ) . '</p></div>';
+		}
+	}
+
+	$single_notice = '';
+	if ( isset( $_POST['seobulkkit_media_do_single'] ) ) {
+		list( $single_type, $single_msg ) = seobulkkit_media_single_replace();
+		$single_notice = '<div class="notice notice-' . ( $single_type === 'success' ? 'success' : 'error' ) . '"><p>' . wp_kses( $single_msg, array( 'strong' => array() ) ) . '</p></div>';
+	}
+
+	$job         = get_option( SEOBULKKIT_MEDIA_OPTION_KEY );
+	$has_job     = $job && ! empty( $job['file'] ) && file_exists( $job['file'] );
+	$batch_nonce = wp_create_nonce( 'seobulkkit_media_batch' );
+	$report_url  = wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_media_download_report' ), 'seobulkkit_media_download' );
+	$is_preview  = $has_job && ! empty( $job['preview'] );
+	?>
+	<?php echo wp_kses_post( $notice ); ?>
+
+	<div style="background:#fff;border:1px solid #ccd0d4;padding:14px 18px;margin:14px 0;border-radius:4px;">
+		<p style="margin:0;color:#666;">Swap one Media Library image for another across your entire database. Updates featured images, WooCommerce product galleries, Elementor widgets, post content, post meta, and wp_options &mdash; including all dynamically generated srcset size variants, because it swaps the attachment ID reference, not just the URL string. Both images must already be in your Media Library before running.</p>
+	</div>
+
+	<h2>Step 1: Upload CSV</h2>
+	<p style="color:#666;">Two columns: <strong>Old Image URL</strong> (the image currently in use) and <strong>New Image URL</strong> (the replacement, already uploaded to the Media Library). Header names are auto-detected &mdash; "Old", "Old Image URL", "Current URL" all work for the first column; "New", "New Image URL", "Replace With" for the second.</p>
+	<form method="post" enctype="multipart/form-data">
+		<?php wp_nonce_field( 'seobulkkit_media_upload', 'seobulkkit_media_upload_nonce' ); ?>
+		<p>
+			<input type="file" name="seobulkkit_media_csv" accept=".csv" required>
+			<label style="margin-left:14px;">Batch size:
+				<input type="number" name="seobulkkit_media_batch" value="<?php echo esc_attr( $has_job ? (int) $job['batch'] : SEOBULKKIT_MEDIA_DEFAULT_BATCH ); ?>" min="1" max="50" style="width:70px;">
+			</label>
+		</p>
+		<p>
+			<label>
+				<input type="checkbox" name="seobulkkit_media_preview" value="1"<?php echo ( $has_job && $is_preview ) ? ' checked' : ''; ?>>
+				<strong>Preview only</strong> &mdash; dry run: find all references and show the report without saving any changes to the database.
+			</label>
+		</p>
+		<button type="submit" name="seobulkkit_media_do_upload" value="1" class="button button-secondary">Load File</button>
+	</form>
+
+	<?php if ( $has_job ) : ?>
+		<hr>
+		<h2>Step 2: Run<?php echo $is_preview ? ' <span style="color:#d63638;">(Preview mode &mdash; no changes will be saved)</span>' : ''; ?></h2>
+		<p>
+			Total rows: <strong><?php echo (int) $job['total']; ?></strong> |
+			Processed: <strong id="seobulkkit-media-offset"><?php echo (int) $job['offset']; ?></strong> |
+			<?php echo $is_preview ? 'Would update' : 'Replaced'; ?>: <strong id="seobulkkit-media-rep"><?php echo (int) $job['replaced']; ?></strong> |
+			Skipped: <strong id="seobulkkit-media-skip"><?php echo (int) $job['skipped']; ?></strong> |
+			Not found: <strong id="seobulkkit-media-nf"><?php echo count( $job['not_found'] ); ?></strong>
+		</p>
+
+		<div style="background:#e5e5e5;border-radius:4px;height:22px;width:100%;max-width:640px;overflow:hidden;margin:10px 0;">
+			<div id="seobulkkit-media-bar" style="height:100%;width:<?php echo (int) ( $job['total'] ? round( ( $job['offset'] / max( 1, $job['total'] ) ) * 100 ) : 0 ); ?>%;background:<?php echo $is_preview ? '#d63638' : '#2271b1'; ?>;transition:width .3s;"></div>
+		</div>
+
+		<p>
+			<button id="seobulkkit-media-step" class="button button-secondary">Process One Batch</button>
+			<button id="seobulkkit-media-auto" class="button button-primary">Auto-Run</button>
+			<button id="seobulkkit-media-pause" class="button" style="display:none;">Pause</button>
+			<a href="<?php echo esc_url( $report_url ); ?>" class="button">Download report (CSV)</a>
+		</p>
+		<p style="color:#888;font-size:12px;">Report columns: Old Image URL, New Image URL, Old Attachment ID, New Attachment ID, Thumbnail ID Swaps, Gallery ID Swaps, URL Replacements, Status, Notes.</p>
+		<p id="seobulkkit-media-status" style="font-weight:600;color:<?php echo $is_preview ? '#d63638' : '#2271b1'; ?>;"></p>
+		<?php seobulkkit_print_console_block( 'media' ); ?>
+
+		<div id="seobulkkit-media-complete" style="display:none;background:<?php echo $is_preview ? '#fff8e1' : '#edfaef'; ?>;border:1px solid <?php echo $is_preview ? '#f0b429' : '#46b450'; ?>;padding:14px 18px;border-radius:4px;margin-top:14px;">
+			<h3 style="margin-top:0;"><?php echo $is_preview ? 'Preview complete &mdash; no changes were saved' : 'Run complete'; ?></h3>
+			<p id="seobulkkit-media-summary"></p>
+			<p><a href="<?php echo esc_url( $report_url ); ?>" class="button button-primary">Download report (CSV)</a></p>
+			<div id="seobulkkit-media-nf-wrap" style="display:none;">
+				<p><strong>Rows where nothing was found:</strong></p>
+				<textarea id="seobulkkit-media-nf-list" readonly style="width:100%;max-width:640px;height:120px;font-family:monospace;font-size:12px;"></textarea>
+			</div>
+		</div>
+
+		<hr>
+		<form method="post" onsubmit="return confirm('Clear the current job and delete the uploaded CSV and report?');">
+			<?php wp_nonce_field( 'seobulkkit_media_reset', 'seobulkkit_media_reset_nonce' ); ?>
+			<button type="submit" name="seobulkkit_media_reset" value="1" class="button">Reset / Clear Job</button>
+		</form>
+	<?php endif; ?>
+
+	<?php if ( $has_job ) : ?>
+	<?php
+	$seobulkkit_media_js_data = array(
+		'ajaxUrl'   => admin_url( 'admin-ajax.php' ),
+		'nonce'     => $batch_nonce,
+		'action'    => SEOBULKKIT_MEDIA_AJAX_ACTION,
+		'isPreview' => $is_preview,
+	);
+	wp_register_script( 'seobulkkit-media-batch', false, array(), '1.0.0', true );
+	wp_enqueue_script( 'seobulkkit-media-batch' );
+	wp_localize_script( 'seobulkkit-media-batch', 'seobulkkitMediaData', $seobulkkit_media_js_data );
+	$seobulkkit_media_inline_js = <<<'JS'
+	(function () {
+		var ajaxUrl   = seobulkkitMediaData.ajaxUrl;
+		var nonce     = seobulkkitMediaData.nonce;
+		var action    = seobulkkitMediaData.action;
+		var isPreview = seobulkkitMediaData.isPreview;
+		var auto      = false;
+		var DELAY     = 500;
+
+		var stepBtn  = document.getElementById('seobulkkit-media-step');
+		var autoBtn  = document.getElementById('seobulkkit-media-auto');
+		var pauseBtn = document.getElementById('seobulkkit-media-pause');
+		var status   = document.getElementById('seobulkkit-media-status');
+		var con      = seobulkkitConsole('seobulkkit-media-console', 'seobulkkit-media-elapsed');
+
+		function setStatus(t){ status.textContent = t; }
+
+		function runBatch() {
+			setStatus('Processing...');
+			var body = new URLSearchParams();
+			body.append('action', action);
+			body.append('nonce', nonce);
+
+			fetch(ajaxUrl, { method:'POST', credentials:'same-origin', body: body })
+			.then(function(r){ return r.json(); })
+			.then(function(res){
+				if (!res || !res.success) {
+					setStatus('Error: ' + (res && res.data ? res.data : 'unknown') + '. Click Process One Batch to retry.');
+					auto = false; pauseBtn.style.display='none';
+					return;
+				}
+				var d = res.data;
+				document.getElementById('seobulkkit-media-offset').textContent = d.offset;
+				document.getElementById('seobulkkit-media-rep').textContent    = d.replaced;
+				document.getElementById('seobulkkit-media-skip').textContent   = d.skipped;
+				document.getElementById('seobulkkit-media-nf').textContent     = d.not_found.length;
+				document.getElementById('seobulkkit-media-bar').style.width    = d.percent + '%';
+
+				if (d.rows) {
+					d.rows.forEach(function(r){
+						con.log(r.url, r.status, r.msg);
+					});
+				}
+
+				if (d.done) {
+					auto = false;
+					stepBtn.disabled = true; autoBtn.disabled = true; pauseBtn.style.display='none';
+					var label = isPreview ? 'Preview complete' : 'Run complete';
+					setStatus(label + ' — ' + d.replaced + ' image(s) ' + (isPreview ? 'would be updated' : 'updated') + ', ' + d.skipped + ' skipped, ' + d.not_found.length + ' not found.');
+					var box = document.getElementById('seobulkkit-media-complete');
+					if (box) box.style.display='block';
+					var sumEl = document.getElementById('seobulkkit-media-summary');
+					if (sumEl) sumEl.textContent = d.replaced + ' image(s) ' + (isPreview ? 'would be updated' : 'updated') + '. ' + d.skipped + ' skipped. ' + d.not_found.length + ' not found.';
+					if (d.not_found.length > 0) {
+						var wrap = document.getElementById('seobulkkit-media-nf-wrap');
+						var list = document.getElementById('seobulkkit-media-nf-list');
+						if (wrap && list) { wrap.style.display='block'; list.value = d.not_found.join('\n'); }
+					}
+					return;
+				}
+				if (auto) setTimeout(runBatch, DELAY);
+				else setStatus('Batch done. Click Auto-Run or Process One Batch.');
+			})
+			.catch(function(e){
+				setStatus('Network error: ' + e.message + '. Click Process One Batch to resume.');
+				auto = false; pauseBtn.style.display='none';
+			});
+		}
+
+		stepBtn.addEventListener('click', function(e){ e.preventDefault(); auto=false; pauseBtn.style.display='none'; runBatch(); });
+		autoBtn.addEventListener('click', function(e){ e.preventDefault(); auto=true; pauseBtn.style.display='inline-block'; runBatch(); });
+		pauseBtn.addEventListener('click', function(e){ e.preventDefault(); auto=false; pauseBtn.style.display='none'; setStatus('Paused. Click Auto-Run or Process One Batch to continue.'); });
+
+		auto = true;
+		pauseBtn.style.display = 'inline-block';
+		setStatus('Auto-running. Keep this tab open. Click Pause to stop.');
+		setTimeout(runBatch, 400);
+	}());
+JS;
+	wp_add_inline_script( 'seobulkkit-media-batch', $seobulkkit_media_inline_js );
+	?>
+	<?php endif; ?>
+
+	<?php
+	// ---- Single-file replace panel ----
+	echo wp_kses_post( $single_notice );
+	$cur_date_mode = 'keep';
+	?>
+	<hr>
+	<h2>Replace a Single Media File</h2>
+	<div style="background:#fff;border:1px solid #ccd0d4;padding:14px 18px;margin:14px 0;border-radius:4px;">
+		<p style="margin:0;color:#666;">Upload a new file to replace one image in your Media Library. Choose whether to keep the old filename (silent swap, no links change) or use the new filename and have all links updated automatically.</p>
+	</div>
+
+	<form method="post" enctype="multipart/form-data">
+		<?php wp_nonce_field( 'seobulkkit_media_single', 'seobulkkit_media_single_nonce' ); ?>
+
+		<p>
+			<label><strong>Current image (URL or attachment ID):</strong><br>
+				<input type="text" name="seobulkkit_media_attachment" style="width:100%;max-width:640px;" placeholder="https://example.com/wp-content/uploads/2026/03/old-image.jpg  or  123">
+			</label>
+		</p>
+
+		<p>
+			<strong>New file to upload:</strong><br>
+			<input type="file" name="seobulkkit_media_new_file" accept="image/*" required>
+		</p>
+
+		<p>
+			<strong>Replacement options:</strong><br>
+			<label style="display:block;margin:6px 0;">
+				<input type="radio" name="seobulkkit_media_replace_mode" value="keep_name" checked>
+				<strong>Just replace the file</strong> &mdash; overwrite the current file on disk with the new upload. The attachment URL stays the same; no links change. Use this when the new image is the same type and you want a silent swap.
+			</label>
+			<label style="display:block;margin:6px 0;">
+				<input type="radio" name="seobulkkit_media_replace_mode" value="new_name">
+				<strong>Replace the file, use the new filename, and update all links</strong> &mdash; the uploaded file keeps its own filename. The attachment record is updated and all links in your database (post content, Elementor data, post meta, wp_options) are rewritten to the new URL automatically.
+			</label>
+		</p>
+
+		<p>
+			<strong>Attachment date:</strong><br>
+			<label style="display:block;margin:4px 0;"><input type="radio" name="seobulkkit_media_date_mode" value="keep" <?php checked( $cur_date_mode, 'keep' ); ?>> Keep the original date</label>
+			<label style="display:block;margin:4px 0;"><input type="radio" name="seobulkkit_media_date_mode" value="now" <?php checked( $cur_date_mode, 'now' ); ?>> Replace with the current date (<?php echo esc_html( wp_date( 'd/M/Y H:i' ) ); ?>)</label>
+			<label style="display:block;margin:4px 0;"><input type="radio" name="seobulkkit_media_date_mode" value="custom" <?php checked( $cur_date_mode, 'custom' ); ?>>
+				Set a custom date: <input type="text" name="seobulkkit_media_custom_date" placeholder="2026-06-15 09:00:00" style="width:200px;margin-left:6px;">
+			</label>
+		</p>
+
+		<button type="submit" name="seobulkkit_media_do_single" value="1" class="button button-primary">Replace File</button>
+	</form>
+	<?php
+}
