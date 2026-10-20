@@ -1,9 +1,9 @@
 === Digigyan SEO Toolkit ===
 Contributors: vishaldmexpert
-Tags: bulk seo toolkit, bulk meta update, bulk alt text update, bulk schema update, bulk seo update
+Tags: seo, schema, bulk-edit, meta, alt-text
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.7.0
+Stable tag: 1.7.1
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -111,6 +111,9 @@ Yes. The Alt Text and Link Replace tools handle Elementor page data, header/foot
 = Does it add any output to the public site? =
 The plugin uses a lightweight front-end output buffer to enforce alt text on themes that hardcode alt="" instead of reading the Media Library alt field. No markup or scripts are added — only existing alt="" attributes are patched with the correct value from the database.
 
+= Does the Media Replace tab work with WooCommerce product galleries? =
+Yes. It swaps the attachment ID in both _thumbnail_id (featured image) and _product_image_gallery (WooCommerce gallery), so all size variants and srcset values update automatically without re-uploading.
+
 == Screenshots ==
 
 1. SEO Meta tab — upload a CSV to bulk-update meta titles and descriptions.
@@ -118,6 +121,9 @@ The plugin uses a lightweight front-end output buffer to enforce alt text on the
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.7.1 =
+* Fix: Canonical tab now includes a "Download sample CSV" button in the how-it-works panel.
 
 = 1.7.0 =
 * New: Media Replace tab — swap one Media Library image for another across the entire database via CSV. Swaps attachment ID references in featured images (_thumbnail_id) and WooCommerce product galleries (_product_image_gallery), replaces URL strings in post content, Elementor data, all post meta, and wp_options. Includes preview/dry-run mode and a downloadable per-image report.

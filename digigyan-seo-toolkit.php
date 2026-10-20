@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Ten SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, and performance (minify, browser caching, GZIP) via CSV upload.
- * Version:     1.7.0
+ * Version:     1.7.1
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.7.0' );
+define( 'SEOBULKKIT_VERSION', '1.7.1' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -530,6 +530,7 @@ function seobulkkit_tab_help( $active ) {
 		echo '<li><strong>Canonical URL</strong> &ndash; the canonical URL to set. Leave blank to clear an existing canonical.</li>';
 		echo '</ol>';
 		echo '<p>A header row is auto-detected. The report shows the old and new canonical for each page.</p>';
+		echo '<p style="margin-bottom:0;"><a href="' . esc_url( $sample( 'seobulkkit_sample_canonical' ) ) . '" class="button button-secondary">Download sample CSV</a></p>';
 
 	} elseif ( $active === 'schema' ) {
 		echo '<h2 style="margin-top:0;">Schema &ndash; how it works</h2>';
@@ -605,6 +606,7 @@ add_action( 'admin_post_seobulkkit_sample_h1', function () { seobulkkit_send_sam
 add_action( 'admin_post_seobulkkit_sample_fnr', function () { seobulkkit_send_sample( 'fnr' ); } );
 add_action( 'admin_post_seobulkkit_sample_schema_csv', function () { seobulkkit_send_sample( 'schema' ); } );
 add_action( 'admin_post_seobulkkit_sample_media', function () { seobulkkit_send_sample( 'media' ); } );
+add_action( 'admin_post_seobulkkit_sample_canonical', function () { seobulkkit_send_sample( 'canonical' ); } );
 
 /* ============================================================
  * SAMPLE DOCX DOWNLOADS (admin only)
@@ -802,7 +804,7 @@ function seobulkkit_send_sample( $which ) {
 	}
 	check_admin_referer( 'seobulkkit_sample' );
 
-	$names = array( 'meta' => 'sample-seo-meta.csv', 'alt' => 'sample-alt-text.csv', 'links' => 'sample-link-fixer.csv', 'anchor' => 'sample-anchor-text-fixer.csv', 'h1' => 'sample-h1-fixer.csv', 'fnr' => 'sample-find-replace.csv', 'schema' => 'sample-schema.csv', 'media' => 'sample-media-replace.csv' );
+	$names = array( 'meta' => 'sample-seo-meta.csv', 'alt' => 'sample-alt-text.csv', 'links' => 'sample-link-fixer.csv', 'anchor' => 'sample-anchor-text-fixer.csv', 'h1' => 'sample-h1-fixer.csv', 'fnr' => 'sample-find-replace.csv', 'schema' => 'sample-schema.csv', 'media' => 'sample-media-replace.csv', 'canonical' => 'sample-canonical.csv' );
 	$name  = isset( $names[ $which ] ) ? $names[ $which ] : 'sample.csv';
 
 	while ( ob_get_level() ) {
@@ -855,6 +857,12 @@ function seobulkkit_send_sample( $which ) {
 		fputcsv( $out, array( 'URL', 'Schema JSON' ) );
 		fputcsv( $out, array( 'https://example.com/contact/', '{"@context":"https://schema.org","@type":"LocalBusiness","name":"Example Business","url":"https://example.com/contact/","telephone":"+1-555-0100"}' ) );
 		fputcsv( $out, array( 'https://example.com/about/', '{"@context":"https://schema.org","@type":"AboutPage","name":"About Example Business"}' ) );
+	} elseif ( $which === 'canonical' ) {
+		fputcsv( $out, array( 'URL', 'Canonical URL' ) );
+		fputcsv( $out, array( 'https://example.com/page/', 'https://example.com/page/' ) );
+		fputcsv( $out, array( 'https://example.com/duplicate-page/', 'https://example.com/page/' ) );
+		fputcsv( $out, array( 'https://example.com/paginated/?page=2', 'https://example.com/paginated/' ) );
+		fputcsv( $out, array( 'https://example.com/clear-this-canonical/', '' ) );
 	} else {
 		fputcsv( $out, array( 'URL', 'Meta Title', 'Meta Description', 'Focus Keyword', 'Need to Add Noindex?', 'Need to Remove from Sitemap?' ) );
 		fputcsv( $out, array( 'https://example.com/', 'Home Page Title | Brand', 'Welcome to Brand, your trusted local experts. Get a free quote online today.', 'brand homepage', '', '' ) );
