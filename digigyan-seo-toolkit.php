@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Ten SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, and performance (minify, browser caching, GZIP) via CSV upload.
- * Version:     1.7.2
+ * Version:     1.7.3
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.7.2' );
+define( 'SEOBULKKIT_VERSION', '1.7.3' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -6592,6 +6592,22 @@ function seobulkkit_fnr_replace( $find, $replace, $haystack, $case_sensitive, &$
 			);
 			return ( $result === null ) ? $haystack : $result;
 		}
+		// HTML content ($plain_find === null): replace only in text nodes, never inside tag attributes.
+		if ( $plain_find === null ) {
+			$count  = 0;
+			$parts  = preg_split( '/(<[^>]*(?:>|$))/s', $haystack, -1, PREG_SPLIT_DELIM_CAPTURE );
+			$result = '';
+			foreach ( $parts as $i => $part ) {
+				if ( $i % 2 === 1 ) {
+					$result .= $part; // inside an HTML tag — leave href/src/etc. untouched
+				} else {
+					$c       = 0;
+					$result .= $case_sensitive ? str_replace( $needle, $replace, $part, $c ) : str_ireplace( $needle, $replace, $part, $c );
+					$count  += $c;
+				}
+			}
+			return $result;
+		}
 		return $case_sensitive
 			? str_replace( $needle, $replace, $haystack, $count )
 			: str_ireplace( $needle, $replace, $haystack, $count );
@@ -6618,6 +6634,32 @@ function seobulkkit_fnr_replace( $find, $replace, $haystack, $case_sensitive, &$
 		$count = ( $result !== null && $result !== $haystack ) ? 1 : 0;
 	}
 	return ( $result === null ) ? $haystack : $result;
+}
+
+/* ============================================================
+ * ELEMENTOR JSON: URL-FIELD PROTECTION
+ * Masks URL-type JSON keys before text replacement so a text find
+ * like "Essex" never accidentally overwrites stored permalink values.
+ * ============================================================ */
+function seobulkkit_fnr_mask_json_urls( $json ) {
+	$masks  = array();
+	$masked = preg_replace_callback(
+		'/"(?:url|link|href|src|action|redirect|file_url|image_url|bg_url|custom_url|button_url|link_url|page_link|popup_link|selected_icon|icon_url|logo_url)"\s*:\s*"((?:[^"\\\\]|\\\\.)*)"/i',
+		function ( $m ) use ( &$masks ) {
+			$token         = '__SBKURLMASK' . count( $masks ) . '__';
+			$masks[$token] = $m[0];
+			return '"__sbkmasked__":"' . $token . '"';
+		},
+		$json
+	);
+	return array( ( $masked === null ? $json : $masked ), $masks );
+}
+
+function seobulkkit_fnr_unmask_json_urls( $json, $masks ) {
+	foreach ( $masks as $token => $original ) {
+		$json = str_replace( '"__sbkmasked__":"' . $token . '"', $original, $json );
+	}
+	return $json;
 }
 
 /* ============================================================
@@ -6677,11 +6719,13 @@ function seobulkkit_fnr_sitewide_text( $find, $replace, $case_sensitive, &$post_
 			$changed += $c;
 		}
 
-		// Elementor data.
+		// Elementor data (URL fields masked to prevent text replace hitting stored URLs).
 		$el_raw = get_post_meta( $post_id, '_elementor_data', true );
 		if ( $el_raw ) {
-			$el_c   = 0;
-			$new_el = seobulkkit_fnr_replace( $find, $replace_json, $el_raw, $case_sensitive, $el_c, $find_json );
+			$el_c = 0;
+			list( $el_masked, $el_url_masks ) = seobulkkit_fnr_mask_json_urls( $el_raw );
+			$new_el = seobulkkit_fnr_replace( $find, $replace_json, $el_masked, $case_sensitive, $el_c, $find_json );
+			$new_el = seobulkkit_fnr_unmask_json_urls( $new_el, $el_url_masks );
 			if ( $el_c > 0 && $new_el !== $el_raw ) {
 				update_post_meta( $post_id, '_elementor_data', wp_slash( $new_el ) );
 				update_post_meta( $post_id, '_elementor_css', '' );
@@ -6931,7 +6975,7 @@ add_action( 'wp_ajax_' . SEOBULKKIT_FNR_AJAX_ACTION, function () {
 				$content_changes = 0; // matched, but Find/Replace produced no real change
 			}
 
-			// Elementor: raw JSON string replacement.
+			// Elementor: raw JSON string replacement (URL fields masked to prevent text replace hitting stored URLs).
 			$el_raw = get_post_meta( $post_id, '_elementor_data', true );
 			if ( $el_raw ) {
 				// JSON-encode find/replace so the no-link fallback matches how
@@ -6940,7 +6984,9 @@ add_action( 'wp_ajax_' . SEOBULKKIT_FNR_AJAX_ACTION, function () {
 				// raw or JSON-escaped quotes/slashes regardless.
 				$find_json    = substr( wp_json_encode( $find ), 1, -1 );
 				$replace_json = substr( wp_json_encode( $replace ), 1, -1 );
-				$new_el       = seobulkkit_fnr_replace( $find, $replace_json, $el_raw, $case_sens, $elementor_changes, $find_json, $occurrence );
+				list( $el_masked, $el_url_masks ) = seobulkkit_fnr_mask_json_urls( $el_raw );
+				$new_el       = seobulkkit_fnr_replace( $find, $replace_json, $el_masked, $case_sens, $elementor_changes, $find_json, $occurrence );
+				$new_el       = seobulkkit_fnr_unmask_json_urls( $new_el, $el_url_masks );
 				$found_any    = $found_any || ( $elementor_changes > 0 );
 				if ( $elementor_changes > 0 && $new_el !== $el_raw ) {
 					update_post_meta( $post_id, '_elementor_data', wp_slash( $new_el ) );
