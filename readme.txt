@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, schema, bulk-edit, meta, alt-text
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.7.3
+Stable tag: 1.7.4
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -121,6 +121,10 @@ Yes. It swaps the attachment ID in both _thumbnail_id (featured image) and _prod
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.7.4 =
+* Fix: H1 Fixer AJAX handler now requests 256MB memory headroom before processing Elementor JSON, preventing HTTP 500 errors on servers with low default memory limits.
+* Fix: Schema tab now detects missing ZipArchive extension and hides the DOCX upload option, showing a clear inline message to use CSV or XLSX instead.
 
 = 1.7.3 =
 * Fix: Find & Replace now skips URL fields in Elementor JSON (`url`, `link`, `href`, `src`, etc.) so text replacement never overwrites stored permalink values. Use Link Replace for URL changes.

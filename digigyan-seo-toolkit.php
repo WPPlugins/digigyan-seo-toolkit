@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Ten SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, and performance (minify, browser caching, GZIP) via CSV upload.
- * Version:     1.7.3
+ * Version:     1.7.4
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.7.3' );
+define( 'SEOBULKKIT_VERSION', '1.7.4' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -1760,17 +1760,9 @@ function seobulkkit_upload_subdir() {
  * XLSX → rows (ZipArchive + SimpleXML, no extra library needed)
  * ============================================================ */
 function seobulkkit_xlsx_to_rows( $path ) {
-	if ( ! class_exists( 'ZipArchive' ) ) {
-		return new WP_Error( 'no_zip', 'The ZipArchive PHP extension is required to read XLSX files. Please upload a CSV instead.' );
-	}
-	$zip = new ZipArchive();
-	if ( $zip->open( $path ) !== true ) {
-		return new WP_Error( 'bad_xlsx', 'Could not open the XLSX file. Please check it is a valid Excel file.' );
-	}
-
 	// Build shared-strings table.
 	$shared = array();
-	$ss_xml = $zip->getFromName( 'xl/sharedStrings.xml' );
+	$ss_xml = seobulkkit_docx_read_zip_entry( $path, 'xl/sharedStrings.xml' );
 	if ( $ss_xml !== false ) {
 		$ss_dom = simplexml_load_string( $ss_xml );
 		if ( $ss_dom ) {
@@ -1790,7 +1782,7 @@ function seobulkkit_xlsx_to_rows( $path ) {
 
 	// Resolve the first worksheet path via workbook relationships.
 	$sheet_file = 'xl/worksheets/sheet1.xml';
-	$wb_rels    = $zip->getFromName( 'xl/_rels/workbook.xml.rels' );
+	$wb_rels    = seobulkkit_docx_read_zip_entry( $path, 'xl/_rels/workbook.xml.rels' );
 	if ( $wb_rels !== false ) {
 		$rels = simplexml_load_string( $wb_rels );
 		if ( $rels ) {
@@ -1804,8 +1796,7 @@ function seobulkkit_xlsx_to_rows( $path ) {
 		}
 	}
 
-	$sheet_xml = $zip->getFromName( $sheet_file );
-	$zip->close();
+	$sheet_xml = seobulkkit_docx_read_zip_entry( $path, $sheet_file );
 
 	if ( $sheet_xml === false ) {
 		return new WP_Error( 'no_sheet', 'Could not read sheet data from the XLSX file.' );
@@ -5812,6 +5803,34 @@ define( 'SEOBULKKIT_FNR_DEFAULT_BATCH', 5 );
 /* ============================================================
  * DOCX → rows (ZipArchive + SimpleXML — reads the first table)
  * ============================================================ */
+
+/**
+ * Read one file from a DOCX (ZIP) archive.
+ * Uses ZipArchive when available, falls back to WordPress's bundled PclZip.
+ * Returns the file contents as a string, or false on failure.
+ */
+function seobulkkit_docx_read_zip_entry( $zip_path, $entry_name ) {
+	if ( class_exists( 'ZipArchive' ) ) {
+		$zip = new ZipArchive();
+		if ( $zip->open( $zip_path ) !== true ) {
+			return false;
+		}
+		$content = $zip->getFromName( $entry_name );
+		$zip->close();
+		return $content;
+	}
+	// Fallback: WordPress's bundled PclZip (always present in wp-admin context).
+	if ( ! class_exists( 'PclZip' ) ) {
+		require_once ABSPATH . 'wp-admin/includes/class-pclzip.php';
+	}
+	$pclzip = new PclZip( $zip_path );
+	$result = $pclzip->extract( PCLZIP_OPT_BY_NAME, $entry_name, PCLZIP_OPT_EXTRACT_AS_STRING );
+	if ( ! is_array( $result ) || empty( $result ) || empty( $result[0]['content'] ) ) {
+		return false;
+	}
+	return $result[0]['content'];
+}
+
 /**
  * Load DOCX XML with whatever parser this server has. Returns SimpleXMLElement or false.
  * DOMDocument (ext-dom) is tried first because LIBXML_RECOVER salvages malformed XML
@@ -5844,12 +5863,12 @@ function seobulkkit_docx_load_xml( $xml ) {
 }
 
 /**
- * Read word/_rels/document.xml.rels from an open DOCX zip and return a
+ * Read word/_rels/document.xml.rels from a DOCX file and return a
  * [ relationship-id => target URL ] map for external hyperlink relationships.
  */
-function seobulkkit_docx_load_rels( $zip ) {
+function seobulkkit_docx_load_rels( $path ) {
 	$map      = array();
-	$rels_xml = $zip->getFromName( 'word/_rels/document.xml.rels' );
+	$rels_xml = seobulkkit_docx_read_zip_entry( $path, 'word/_rels/document.xml.rels' );
 	if ( $rels_xml === false ) {
 		return $map;
 	}
@@ -6005,18 +6024,10 @@ function seobulkkit_docx_paragraphs_via_regex( $xml, $rels = array() ) {
 }
 
 function seobulkkit_docx_to_rows( $path ) {
-	if ( ! class_exists( 'ZipArchive' ) ) {
-		return new WP_Error( 'no_zip', 'The ZipArchive PHP extension is required to read DOCX files. Please upload a CSV or XLSX instead.' );
-	}
-	$zip = new ZipArchive();
-	if ( $zip->open( $path ) !== true ) {
-		return new WP_Error( 'bad_docx', 'Could not open the DOCX file.' );
-	}
-	$xml  = $zip->getFromName( 'word/document.xml' );
-	$rels = seobulkkit_docx_load_rels( $zip );
-	$zip->close();
+	$xml  = seobulkkit_docx_read_zip_entry( $path, 'word/document.xml' );
+	$rels = seobulkkit_docx_load_rels( $path );
 	if ( $xml === false ) {
-		return new WP_Error( 'no_doc', 'Could not read word/document.xml from the DOCX file.' );
+		return new WP_Error( 'no_doc', 'Could not open the DOCX file. The server may be missing both ZipArchive and PclZip.' );
 	}
 
 	// Strip invalid XML 1.0 characters.
@@ -7957,15 +7968,7 @@ add_action( 'wp_ajax_seobulkkit_remove_schema', function () {
 
 // Parse a DOCX file and return [ [url, json_ld], ... ]
 function seobulkkit_schema_docx_to_rows( $path ) {
-	if ( ! class_exists( 'ZipArchive' ) ) {
-		return new WP_Error( 'no_zip', 'ZipArchive is not available on this server.' );
-	}
-	$zip = new ZipArchive();
-	if ( $zip->open( $path ) !== true ) {
-		return new WP_Error( 'zip_fail', 'Could not open the DOCX file.' );
-	}
-	$xml = $zip->getFromName( 'word/document.xml' );
-	$zip->close();
+	$xml = seobulkkit_docx_read_zip_entry( $path, 'word/document.xml' );
 	if ( $xml === false ) {
 		return new WP_Error( 'xml_fail', 'Could not read word/document.xml from the DOCX.' );
 	}
@@ -9364,6 +9367,11 @@ add_action( 'wp_ajax_' . SEOBULKKIT_H1_AJAX_ACTION, function () {
 		wp_send_json_error( 'permission' );
 	}
 	check_ajax_referer( 'seobulkkit_h1_batch', 'nonce' );
+	// Elementor JSON decode can be memory-intensive; give this handler extra headroom.
+	$cur = (int) ini_get( 'memory_limit' );
+	if ( $cur > 0 && $cur < 256 ) {
+		@ini_set( 'memory_limit', '256M' ); // phpcs:ignore WordPress.PHP.IniSet.memory_limit_Disallowed, WordPress.PHP.NoSilencedErrors.Discouraged
+	}
 
 	$job = get_option( SEOBULKKIT_H1_OPTION_KEY );
 	if ( ! $job || empty( $job['file'] ) || ! file_exists( $job['file'] ) ) {
