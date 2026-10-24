@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Ten SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, and performance (minify, browser caching, GZIP) via CSV upload.
- * Version:     1.7.1
+ * Version:     1.7.2
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.7.1' );
+define( 'SEOBULKKIT_VERSION', '1.7.2' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -501,7 +501,7 @@ function seobulkkit_tab_help( $active ) {
 		echo '<p>Search for any text, HTML fragment, or anchor link inside page and post content, and replace it across your whole site in one CSV upload. Works in <strong>Classic editor</strong>, <strong>Gutenberg</strong>, and <strong>Elementor</strong>.</p>';
 		echo '<p style="margin-bottom:4px;"><strong>CSV / XLSX / DOCX columns, in order:</strong></p>';
 		echo '<ol style="margin-top:0;">';
-		echo '<li><strong>URL</strong> &ndash; the full URL of the page to update.</li>';
+		echo '<li><strong>URL</strong> &ndash; the full URL of the page to update, or <code>*</code> to replace across <strong>all posts, pages, and Elementor Library templates</strong> site-wide.</li>';
 		echo '<li><strong>Find Text</strong> &ndash; the text or HTML to search for. Can be plain text (<code>free delivery</code>), an HTML fragment, or a full anchor tag (<code>&lt;a href="http://old.com"&gt;Old&lt;/a&gt;</code>).</li>';
 		echo '<li><strong>Replace With</strong> &ndash; the replacement text or HTML. Leave blank to delete the found text without a replacement.</li>';
 		echo '<li><strong>Old URL</strong> <em>(optional, anchor-link mode)</em> &ndash; when provided, the row switches to link-replace mode: finds <code>&lt;a href="Old URL"&gt;</code> tags and replaces the href. Use together with <strong>New URL</strong> and optionally <strong>Anchor Text</strong>.</li>';
@@ -849,6 +849,7 @@ function seobulkkit_send_sample( $which ) {
 		fputcsv( $out, array( 'https://example.com/contact/', 'Summer sale ends Sunday', 'Summer sale ends Monday', '', '', '', 'yes' ) );
 		fputcsv( $out, array( 'https://example.com/page/', '', '', 'http://old-domain.com/page', 'https://new-domain.com/page', 'Visit our new page', '' ) );
 		fputcsv( $out, array( 'https://example.com/blog/', '', '', 'https://partner-site.com/old', 'https://partner-site.com/new', '', '' ) );
+		fputcsv( $out, array( '*', 'CHAS and SSIP', 'IFC and Constructionline', '', '', '', '' ) );
 	} elseif ( $which === 'media' ) {
 		fputcsv( $out, array( 'Old Image URL', 'New Image URL' ) );
 		fputcsv( $out, array( 'https://example.com/wp-content/uploads/2024/01/old-product-photo.jpg', 'https://example.com/wp-content/uploads/2025/01/new-product-photo.webp' ) );
@@ -6620,6 +6621,82 @@ function seobulkkit_fnr_replace( $find, $replace, $haystack, $case_sensitive, &$
 }
 
 /* ============================================================
+ * SITE-WIDE TEXT REPLACE (URL = *)
+ * Searches all post types (including elementor_library templates)
+ * in both post_content and _elementor_data.
+ * ============================================================ */
+function seobulkkit_fnr_sitewide_text( $find, $replace, $case_sensitive, &$post_count, &$total_changes ) {
+	global $wpdb;
+	$post_count    = 0;
+	$total_changes = 0;
+
+	$find_json    = substr( wp_json_encode( $find ), 1, -1 );
+	$replace_json = substr( wp_json_encode( $replace ), 1, -1 );
+	$seed         = '%' . $wpdb->esc_like( $find ) . '%';
+	$seed_json    = '%' . $wpdb->esc_like( $find_json ) . '%';
+
+	// Posts where the text is in post_content.
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$content_ids = array_map( 'intval', (array) $wpdb->get_col(
+		$wpdb->prepare(
+			"SELECT ID FROM {$wpdb->posts}
+			 WHERE post_status NOT IN ('trash','auto-draft')
+			 AND post_content LIKE %s",
+			$seed
+		)
+	) );
+
+	// Posts where the text is in _elementor_data (JSON-encoded form).
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$el_ids = array_map( 'intval', (array) $wpdb->get_col(
+		$wpdb->prepare(
+			"SELECT DISTINCT post_id FROM {$wpdb->postmeta}
+			 WHERE meta_key = '_elementor_data'
+			 AND meta_value LIKE %s",
+			$seed_json
+		)
+	) );
+
+	$all_ids = array_unique( array_merge( $content_ids, $el_ids ) );
+	if ( empty( $all_ids ) ) {
+		return;
+	}
+
+	foreach ( $all_ids as $post_id ) {
+		$post = get_post( $post_id );
+		if ( ! $post || in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) ) {
+			continue;
+		}
+		$changed = 0;
+
+		// post_content.
+		$c           = 0;
+		$new_content = seobulkkit_fnr_replace( $find, $replace, $post->post_content, $case_sensitive, $c );
+		if ( $c > 0 && $new_content !== $post->post_content ) {
+			wp_update_post( array( 'ID' => $post_id, 'post_content' => $new_content ) );
+			$changed += $c;
+		}
+
+		// Elementor data.
+		$el_raw = get_post_meta( $post_id, '_elementor_data', true );
+		if ( $el_raw ) {
+			$el_c   = 0;
+			$new_el = seobulkkit_fnr_replace( $find, $replace_json, $el_raw, $case_sensitive, $el_c, $find_json );
+			if ( $el_c > 0 && $new_el !== $el_raw ) {
+				update_post_meta( $post_id, '_elementor_data', wp_slash( $new_el ) );
+				update_post_meta( $post_id, '_elementor_css', '' );
+				$changed += $el_c;
+			}
+		}
+
+		if ( $changed > 0 ) {
+			$post_count++;
+			$total_changes += $changed;
+		}
+	}
+}
+
+/* ============================================================
  * AJAX: PROCESS ONE BATCH
  * ============================================================ */
 add_action( 'wp_ajax_' . SEOBULKKIT_FNR_AJAX_ACTION, function () {
@@ -6688,6 +6765,40 @@ add_action( 'wp_ajax_' . SEOBULKKIT_FNR_AJAX_ACTION, function () {
 				fputcsv( $rh, array( $url, '-', '-', '-', '-', 0, 0, '-', 'Skipped: Find Text and Old URL both empty' ) );
 			}
 			$batch_log[] = array( 'url' => $url, 'status' => 'skipped', 'msg' => 'Find Text and Old URL both empty' );
+			continue;
+		}
+
+		// Site-wide mode: URL = '*' searches all posts + Elementor Library templates.
+		if ( $url === '*' ) {
+			if ( $link_mode ) {
+				$sw_content = 0;
+				$sw_el      = 0;
+				seobulkkit_lnk_sitewide_content( $old_url, 'replace', $new_url, $sw_content );
+				seobulkkit_lnk_sitewide_elementor( $old_url, 'replace', $new_url, $sw_el );
+				$sw_total = $sw_content + $sw_el;
+				if ( $sw_total > 0 ) {
+					$job['updated']++;
+					$status = 'Site-wide link replace: ' . $sw_total . ' replacement(s)';
+				} else {
+					$job['skipped']++;
+					$status = 'Site-wide link replace: URL not found in any post or Elementor data';
+				}
+			} else {
+				$sw_posts   = 0;
+				$sw_changes = 0;
+				seobulkkit_fnr_sitewide_text( $find, $replace, $case_sens, $sw_posts, $sw_changes );
+				if ( $sw_posts > 0 ) {
+					$job['updated']++;
+					$status = 'Site-wide: ' . $sw_changes . ' replacement(s) in ' . $sw_posts . ' post(s)/template(s)';
+				} else {
+					$job['skipped']++;
+					$status = 'Site-wide: text not found in any post or Elementor data';
+				}
+			}
+			if ( $rh ) {
+				fputcsv( $rh, array( '*', 'Site-wide', '-', $link_mode ? $old_url : $find, $link_mode ? $new_url : $replace, 0, 0, '-', $status ) );
+			}
+			$batch_log[] = array( 'url' => '*', 'status' => ( strpos( $status, 'not found' ) !== false ? 'skipped' : 'updated' ), 'msg' => $status );
 			continue;
 		}
 

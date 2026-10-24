@@ -3,12 +3,12 @@ Contributors: vishaldmexpert
 Tags: seo, schema, bulk-edit, meta, alt-text
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.7.1
+Stable tag: 1.7.2
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-All-in-one bulk SEO toolkit: bulk-edit meta titles, alt text, links, H1s, schema markup, and run find & replace — all via CSV upload. Works with Yoast, Rank Math, AIOSEO, SEOPress, and more.
+Bulk-edit meta titles, alt text, links, H1s, schema, and run find & replace via CSV. Works with Yoast, Rank Math, AIOSEO, SEOPress, and more.
 
 == Description ==
 
@@ -121,6 +121,9 @@ Yes. It swaps the attachment ID in both _thumbnail_id (featured image) and _prod
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.7.2 =
+* New: Find & Replace now supports URL = `*` for site-wide replacement across all posts, pages, and Elementor Library templates (global headers, footers, section templates) in one CSV row.
 
 = 1.7.1 =
 * Fix: Canonical tab now includes a "Download sample CSV" button in the how-it-works panel.
