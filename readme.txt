@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, schema, bulk-edit, meta, alt-text
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.7.4
+Stable tag: 1.7.6
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -121,6 +121,12 @@ Yes. It swaps the attachment ID in both _thumbnail_id (featured image) and _prod
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.7.6 =
+* Fix: Find & Replace site-wide (`*`) text mode now processes posts in batches of 50 per AJAX call instead of all posts in a single call. Large sites with hundreds of matching posts (such as a site-wide word substitution across 388+ posts) no longer time out mid-run; the live console shows progress as each chunk completes.
+
+= 1.7.5 =
+* New: Find & Replace now searches and replaces text in post meta fields (ACF text, textarea, WYSIWYG, and other custom fields) in addition to post content and Elementor data. Serialized values are skipped automatically. Works for both per-URL and site-wide (`*`) runs.
 
 = 1.7.4 =
 * Fix: H1 Fixer AJAX handler now requests 256MB memory headroom before processing Elementor JSON, preventing HTTP 500 errors on servers with low default memory limits.
