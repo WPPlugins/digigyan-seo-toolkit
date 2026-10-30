@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Ten SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, and performance (minify, browser caching, GZIP) via CSV upload.
- * Version:     1.7.6
+ * Version:     1.7.8
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.7.6' );
+define( 'SEOBULKKIT_VERSION', '1.7.8' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -4076,6 +4076,59 @@ function seobulkkit_lnk_log_change( $location, $post_id, $count, $title_override
 	);
 }
 
+/* ============================================================
+ * 5e. HELPERS: paginated sitewide post-ID query + single-post processor
+ *     Used by Link Replace and Media Replace batch handlers.
+ * ============================================================ */
+function seobulkkit_lnk_sitewide_query_ids( $old_url ) {
+	global $wpdb;
+	$seed = seobulkkit_lnk_like_seed( $old_url );
+	if ( $seed === '' ) {
+		return array();
+	}
+	$path    = wp_parse_url( $old_url, PHP_URL_PATH );
+	$el_seed = ( $path && rtrim( $path, '/' ) !== '' ) ? rtrim( $path, '/' ) : $seed;
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch; caching returns stale results.
+	$content_ids = array_map( 'intval', (array) $wpdb->get_col(
+		$wpdb->prepare(
+			"SELECT ID FROM {$wpdb->posts}
+			 WHERE post_status NOT IN ('trash','auto-draft')
+			 AND post_content LIKE %s",
+			'%' . $wpdb->esc_like( $seed ) . '%'
+		)
+	) );
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch; caching returns stale results.
+	$el_ids = array_map( 'intval', (array) $wpdb->get_col(
+		$wpdb->prepare(
+			"SELECT DISTINCT post_id FROM {$wpdb->postmeta}
+			 WHERE meta_key IN ('_elementor_data','_elementor_page_settings')
+			 AND meta_value LIKE %s",
+			'%' . $wpdb->esc_like( $el_seed ) . '%'
+		)
+	) );
+	return array_unique( array_merge( $content_ids, $el_ids ) );
+}
+
+function seobulkkit_lnk_sitewide_process_one_post( $post_id, $old_url, $action, $new_url, &$count ) {
+	global $wpdb;
+	$post = get_post( $post_id );
+	if ( $post && ! in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) ) {
+		$c     = 0;
+		$new   = seobulkkit_lnk_process_html( $post->post_content, $old_url, $action, $new_url, $c );
+		$c_raw = 0;
+		$new   = seobulkkit_lnk_raw_swap( $new, $old_url, $action, $new_url, $c_raw );
+		$c    += $c_raw;
+		if ( $c > 0 && $new !== $post->post_content ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch; caching returns stale results.
+			$wpdb->update( $wpdb->posts, array( 'post_content' => $new ), array( 'ID' => $post_id ), array( '%s' ), array( '%d' ) );
+			clean_post_cache( $post_id );
+			$count += $c;
+			seobulkkit_lnk_log_change( 'Page content', $post_id, $c );
+		}
+	}
+	seobulkkit_lnk_elementor_one( $post_id, $old_url, $action, $new_url, $count );
+}
+
 function seobulkkit_lnk_sitewide_content( $old_url, $action, $new_url, &$count ) {
 	global $wpdb;
 	$seed = seobulkkit_lnk_like_seed( $old_url );
@@ -4612,6 +4665,80 @@ add_action( 'wp_ajax_' . SEOBULKKIT_LNK_AJAX_ACTION, function () {
 
 	$batch_log = array(); // per-row log for this batch, sent back to the browser for the live console.
 
+	// Sitewide-pagination resume: if a prior batch stored lnk_sw_state, process the next chunk.
+	if ( ! empty( $job['lnk_sw_state'] ) ) {
+		$sws       = &$job['lnk_sw_state'];
+		$pagesz    = 50;
+		$ids       = $sws['ids'];
+		$off       = $sws['offset'];
+		$total_ids = count( $ids );
+		$end       = min( $off + $pagesz, $total_ids );
+
+		$GLOBALS['seobulkkit_lnk_change_log'] = array();
+		for ( $i = $off; $i < $end; $i++ ) {
+			$c = 0;
+			seobulkkit_lnk_sitewide_process_one_post( $ids[ $i ], $sws['eff_old'], $sws['action'], $sws['eff_new'], $c );
+			if ( $c > 0 ) {
+				$sws['posts_done']++;
+				$sws['changes'] += $c;
+			}
+		}
+		$sws['offset'] = $end;
+
+		if ( $end >= $total_ids ) {
+			// Final chunk: run fast sitewide ops (menus, postmeta, options, thumbnail ID).
+			$fast_c = 0;
+			seobulkkit_lnk_sitewide_menus( $sws['eff_old'], $sws['action'], $sws['eff_new'], $fast_c );
+			if ( $sws['action'] === 'replace' ) {
+				seobulkkit_lnk_sitewide_postmeta( $sws['eff_old'], $sws['eff_new'], $fast_c );
+				seobulkkit_lnk_sitewide_wp_options( $sws['eff_old'], $sws['eff_new'], $fast_c );
+				seobulkkit_lnk_thumbnail_id_replace( $sws['eff_old'], $sws['eff_new'], $fast_c );
+			}
+			$sws['changes'] += $fast_c;
+
+			if ( $sws['changes'] > 0 ) {
+				if ( $sws['action'] === 'replace' ) {
+					$job['replaced']++;
+				} else {
+					$job['removed']++;
+				}
+				$sw_status = $sws['action_lbl'] . ' → ' . seobulkkit_console_snip( $sws['shown_new'], 50 ) . ' (' . $sws['changes'] . ' location(s))';
+			} else {
+				$job['not_found'][] = $sws['old_url'] . ' (not found anywhere)';
+				$sw_status          = 'Link not found anywhere';
+			}
+			if ( $rh ) {
+				fputcsv( $rh, array( $sws['old_url'], $sws['shown_new'], $sws['action_lbl'], 'Site-wide', '-', '-', '-', '-', $sws['changes'] > 0 ? 'Updated' : 'Not found' ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fputcsv
+			}
+			$batch_log[] = array(
+				'url'    => $sws['old_url'],
+				'status' => $sws['changes'] > 0 ? ( $sws['action'] === 'replace' ? 'replaced' : 'removed' ) : 'not_found',
+				'msg'    => $sw_status,
+			);
+			unset( $job['lnk_sw_state'] );
+			seobulkkit_clear_page_caches();
+			if ( $job['offset'] >= (int) $job['total'] ) {
+				$job['done'] = true;
+			}
+		} else {
+			$sw_pct      = round( ( $sws['offset'] / $total_ids ) * 100 );
+			$batch_log[] = array( 'url' => $sws['old_url'], 'status' => 'processing', 'msg' => 'Site-wide: processed ' . $sws['offset'] . '/' . $total_ids . ' posts (' . $sw_pct . '%)...' );
+		}
+
+		if ( $rh ) {
+			fclose( $rh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		}
+		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		update_option( SEOBULKKIT_LNK_OPTION_KEY, $job, false );
+		$payload = seobulkkit_lnk_progress_payload( $job );
+		if ( ! empty( $job['lnk_sw_state'] ) ) {
+			$_sws               = $job['lnk_sw_state'];
+			$payload['percent'] = min( 99, $payload['percent'] + (int) round( ( $_sws['offset'] / max( 1, count( $_sws['ids'] ) ) ) * ( 100.0 / max( 1, (int) $job['total'] ) ) ) );
+		}
+		$payload['rows'] = $batch_log;
+		wp_send_json_success( $payload );
+	}
+
 	$processed = 0;
 	while ( $processed < $batch_size && ( $row = fgetcsv( $fh ) ) !== false ) {
 		$row_index++;
@@ -4721,15 +4848,36 @@ add_action( 'wp_ajax_' . SEOBULKKIT_LNK_AJAX_ACTION, function () {
 				seobulkkit_lnk_thumbnail_id_replace( $eff_old, $eff_new, $meta_changed );
 			}
 		} else {
-			// Site-wide: every page/post, all Elementor data (incl. header/footer templates), menus, post meta, wp_options.
-			seobulkkit_lnk_sitewide_content( $eff_old, $action, $eff_new, $content_changed );
-			seobulkkit_lnk_sitewide_elementor( $eff_old, $action, $eff_new, $elementor_changed );
-			seobulkkit_lnk_sitewide_menus( $eff_old, $action, $eff_new, $menu_changed );
-			// Replace in all other post meta, wp_options (theme mods, widgets, settings), and featured images.
-			if ( $action === 'replace' ) {
-				seobulkkit_lnk_sitewide_postmeta( $eff_old, $eff_new, $meta_changed );
-				seobulkkit_lnk_sitewide_wp_options( $eff_old, $eff_new, $meta_changed );
-				seobulkkit_lnk_thumbnail_id_replace( $eff_old, $eff_new, $meta_changed );
+			// Site-wide (paginated): query post IDs containing the URL and process content + Elementor
+			// in 50-post chunks across multiple AJAX calls; menus/postmeta/options run on the final chunk.
+			$sw_ids = seobulkkit_lnk_sitewide_query_ids( $eff_old );
+			if ( empty( $sw_ids ) ) {
+				// No posts in content/Elementor; run fast table ops immediately.
+				seobulkkit_lnk_sitewide_menus( $eff_old, $action, $eff_new, $menu_changed );
+				if ( $action === 'replace' ) {
+					seobulkkit_lnk_sitewide_postmeta( $eff_old, $eff_new, $meta_changed );
+					seobulkkit_lnk_sitewide_wp_options( $eff_old, $eff_new, $meta_changed );
+					seobulkkit_lnk_thumbnail_id_replace( $eff_old, $eff_new, $meta_changed );
+				}
+			} else {
+				$job['lnk_sw_state'] = array(
+					'old_url'    => $old_url,
+					'shown_new'  => $shown_new,
+					'eff_old'    => $eff_old,
+					'eff_new'    => $eff_new,
+					'action'     => $action,
+					'action_lbl' => $action_lbl,
+					'ids'        => $sw_ids,
+					'offset'     => 0,
+					'posts_done' => 0,
+					'changes'    => 0,
+				);
+				$batch_log[] = array(
+					'url'    => $old_url,
+					'status' => 'processing',
+					'msg'    => 'Site-wide: found ' . count( $sw_ids ) . ' post(s) to process...',
+				);
+				break;
 			}
 		}
 
@@ -4785,7 +4933,7 @@ add_action( 'wp_ajax_' . SEOBULKKIT_LNK_AJAX_ACTION, function () {
 	fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 
 	$job['offset'] = $row_index;
-	if ( $row_index >= (int) $job['total'] ) {
+	if ( $row_index >= (int) $job['total'] && empty( $job['lnk_sw_state'] ) ) {
 		$job['done'] = true;
 		seobulkkit_clear_page_caches();
 	}
@@ -6738,6 +6886,16 @@ function seobulkkit_fnr_sitewide_query_ids( $find ) {
 	) );
 
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$title_ids = array_map( 'intval', (array) $wpdb->get_col(
+		$wpdb->prepare(
+			"SELECT ID FROM {$wpdb->posts}
+			 WHERE post_status NOT IN ('trash','auto-draft')
+			 AND post_title LIKE %s",
+			$seed
+		)
+	) );
+
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 	$el_ids = array_map( 'intval', (array) $wpdb->get_col(
 		$wpdb->prepare(
 			"SELECT DISTINCT post_id FROM {$wpdb->postmeta}
@@ -6757,7 +6915,7 @@ function seobulkkit_fnr_sitewide_query_ids( $find ) {
 		)
 	) );
 
-	return array_unique( array_merge( $content_ids, $el_ids, $meta_ids ) );
+	return array_unique( array_merge( $content_ids, $title_ids, $el_ids, $meta_ids ) );
 }
 
 function seobulkkit_fnr_sitewide_process_one( $post_id, $find, $replace, $find_json, $replace_json, $case_sensitive ) {
@@ -6767,11 +6925,21 @@ function seobulkkit_fnr_sitewide_process_one( $post_id, $find, $replace, $find_j
 	}
 	$changed = 0;
 
-	$c           = 0;
+	$c_title   = 0;
+	$new_title = seobulkkit_fnr_replace( $find, $replace, $post->post_title, $case_sensitive, $c_title );
+	$c         = 0;
 	$new_content = seobulkkit_fnr_replace( $find, $replace, $post->post_content, $case_sensitive, $c );
+	$update_args = array( 'ID' => $post_id );
+	if ( $c_title > 0 && $new_title !== $post->post_title ) {
+		$update_args['post_title'] = $new_title;
+		$changed += $c_title;
+	}
 	if ( $c > 0 && $new_content !== $post->post_content ) {
-		wp_update_post( array( 'ID' => $post_id, 'post_content' => $new_content ) );
+		$update_args['post_content'] = $new_content;
 		$changed += $c;
+	}
+	if ( count( $update_args ) > 1 ) {
+		wp_update_post( $update_args );
 	}
 
 	$el_raw = get_post_meta( $post_id, '_elementor_data', true );
@@ -6792,27 +6960,6 @@ function seobulkkit_fnr_sitewide_process_one( $post_id, $find, $replace, $find_j
 	$changed += $meta_c;
 
 	return $changed;
-}
-
-function seobulkkit_fnr_sitewide_text( $find, $replace, $case_sensitive, &$post_count, &$total_changes ) {
-	$post_count    = 0;
-	$total_changes = 0;
-
-	$find_json    = substr( wp_json_encode( $find ), 1, -1 );
-	$replace_json = substr( wp_json_encode( $replace ), 1, -1 );
-
-	$all_ids = seobulkkit_fnr_sitewide_query_ids( $find );
-	if ( empty( $all_ids ) ) {
-		return;
-	}
-
-	foreach ( $all_ids as $post_id ) {
-		$c = seobulkkit_fnr_sitewide_process_one( $post_id, $find, $replace, $find_json, $replace_json, $case_sensitive );
-		if ( $c > 0 ) {
-			$post_count++;
-			$total_changes += $c;
-		}
-	}
 }
 
 /* ============================================================
@@ -6904,7 +7051,66 @@ add_action( 'wp_ajax_' . SEOBULKKIT_FNR_AJAX_ACTION, function () {
 		}
 		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 		update_option( SEOBULKKIT_FNR_OPTION_KEY, $job, false );
-		$payload         = seobulkkit_fnr_progress_payload( $job );
+		$payload = seobulkkit_fnr_progress_payload( $job );
+		if ( ! empty( $job['sw_state'] ) ) {
+			$_sws = $job['sw_state'];
+			$payload['percent'] = min( 99, $payload['percent'] + (int) round( ( $_sws['offset'] / max( 1, count( $_sws['ids'] ) ) ) * ( 100.0 / max( 1, (int) $job['total'] ) ) ) );
+		}
+		$payload['rows'] = $batch_log;
+		wp_send_json_success( $payload );
+	}
+
+	// Link-mode sitewide-pagination resume: same pattern, separate state key.
+	if ( ! empty( $job['lnk_sw_state'] ) ) {
+		$sws       = &$job['lnk_sw_state'];
+		$pagesz    = 50;
+		$ids       = $sws['ids'];
+		$off       = $sws['offset'];
+		$total_ids = count( $ids );
+		$end       = min( $off + $pagesz, $total_ids );
+
+		for ( $i = $off; $i < $end; $i++ ) {
+			$c = 0;
+			seobulkkit_lnk_sitewide_process_one_post( $ids[ $i ], $sws['eff_old'], 'replace', $sws['eff_new'], $c );
+			if ( $c > 0 ) {
+				$sws['posts_done']++;
+				$sws['changes'] += $c;
+			}
+		}
+		$sws['offset'] = $end;
+
+		if ( $end >= $total_ids ) {
+			if ( $sws['changes'] > 0 ) {
+				$job['updated']++;
+				$sw_status = 'Site-wide link replace: ' . $sws['changes'] . ' replacement(s)';
+			} else {
+				$job['skipped']++;
+				$sw_status = 'Site-wide link replace: URL not found in any post or Elementor data';
+			}
+			if ( $rh ) {
+				fputcsv( $rh, array( '*', 'Site-wide', '-', $sws['old_url'], $sws['new_url'], 0, 0, '-', $sw_status ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fputcsv
+			}
+			$batch_log[] = array( 'url' => '*', 'status' => $sws['changes'] > 0 ? 'updated' : 'skipped', 'msg' => $sw_status );
+			unset( $job['lnk_sw_state'] );
+			seobulkkit_clear_page_caches();
+			if ( $job['offset'] >= (int) $job['total'] ) {
+				$job['done'] = true;
+			}
+		} else {
+			$sw_pct      = round( ( $sws['offset'] / $total_ids ) * 100 );
+			$batch_log[] = array( 'url' => '*', 'status' => 'processing', 'msg' => 'Site-wide link replace: processed ' . $sws['offset'] . '/' . $total_ids . ' posts (' . $sw_pct . '%)...' );
+		}
+
+		if ( $rh ) {
+			fclose( $rh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		}
+		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		update_option( SEOBULKKIT_FNR_OPTION_KEY, $job, false );
+		$payload = seobulkkit_fnr_progress_payload( $job );
+		if ( ! empty( $job['lnk_sw_state'] ) ) {
+			$_sws               = $job['lnk_sw_state'];
+			$payload['percent'] = min( 99, $payload['percent'] + (int) round( ( $_sws['offset'] / max( 1, count( $_sws['ids'] ) ) ) * ( 100.0 / max( 1, (int) $job['total'] ) ) ) );
+		}
 		$payload['rows'] = $batch_log;
 		wp_send_json_success( $payload );
 	}
@@ -6947,17 +7153,24 @@ add_action( 'wp_ajax_' . SEOBULKKIT_FNR_AJAX_ACTION, function () {
 		// Site-wide mode: URL = '*' searches all posts + Elementor Library templates.
 		if ( $url === '*' ) {
 			if ( $link_mode ) {
-				$sw_content = 0;
-				$sw_el      = 0;
-				seobulkkit_lnk_sitewide_content( $old_url, 'replace', $new_url, $sw_content );
-				seobulkkit_lnk_sitewide_elementor( $old_url, 'replace', $new_url, $sw_el );
-				$sw_total = $sw_content + $sw_el;
-				if ( $sw_total > 0 ) {
-					$job['updated']++;
-					$status = 'Site-wide link replace: ' . $sw_total . ' replacement(s)';
-				} else {
+				// Paginated: query matching post IDs and defer content/Elementor to lnk_sw_state chunks.
+				$sw_ids = seobulkkit_lnk_sitewide_query_ids( $old_url );
+				if ( empty( $sw_ids ) ) {
 					$job['skipped']++;
 					$status = 'Site-wide link replace: URL not found in any post or Elementor data';
+				} else {
+					$job['lnk_sw_state'] = array(
+						'old_url'    => $old_url,
+						'new_url'    => $new_url,
+						'eff_old'    => $old_url,
+						'eff_new'    => $new_url,
+						'ids'        => $sw_ids,
+						'offset'     => 0,
+						'posts_done' => 0,
+						'changes'    => 0,
+					);
+					$batch_log[] = array( 'url' => '*', 'status' => 'processing', 'msg' => 'Site-wide link replace: found ' . count( $sw_ids ) . ' post(s) to process...' );
+					break;
 				}
 			} else {
 				// Paginated sitewide: query matching post IDs and defer processing to sw_state chunks.
@@ -7204,7 +7417,7 @@ add_action( 'wp_ajax_' . SEOBULKKIT_FNR_AJAX_ACTION, function () {
 	fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 
 	$job['offset'] = $row_index;
-	if ( $row_index >= (int) $job['total'] && empty( $job['sw_state'] ) ) {
+	if ( $row_index >= (int) $job['total'] && empty( $job['sw_state'] ) && empty( $job['lnk_sw_state'] ) ) {
 		$job['done'] = true;
 		seobulkkit_clear_page_caches();
 	}
@@ -10407,6 +10620,71 @@ add_action( 'wp_ajax_' . SEOBULKKIT_MEDIA_AJAX_ACTION, function () {
 	$rh = ! empty( $job['report'] ) ? fopen( $job['report'], 'a' ) : false;
 
 	$batch_log = array();
+
+	// Sitewide-pagination resume: if a prior batch stored media_sw_state, process the next chunk.
+	if ( ! empty( $job['media_sw_state'] ) ) {
+		$sws       = &$job['media_sw_state'];
+		$pagesz    = 50;
+		$ids       = $sws['ids'];
+		$off       = $sws['offset'];
+		$total_ids = count( $ids );
+		$end       = min( $off + $pagesz, $total_ids );
+
+		for ( $i = $off; $i < $end; $i++ ) {
+			$c = 0;
+			seobulkkit_lnk_sitewide_process_one_post( $ids[ $i ], $sws['old_url'], 'replace', $sws['new_url'], $c );
+			if ( $c > 0 ) {
+				$sws['posts_done']++;
+				$sws['changes'] += $c;
+			}
+		}
+		$sws['offset'] = $end;
+
+		if ( $end >= $total_ids ) {
+			// Final chunk: run postmeta + wp_options (fast, small tables).
+			seobulkkit_lnk_sitewide_postmeta( $sws['old_url'], $sws['new_url'], $sws['changes'] );
+			seobulkkit_lnk_sitewide_wp_options( $sws['old_url'], $sws['new_url'], $sws['changes'] );
+
+			$total_c = $sws['thumb_count'] + $sws['gallery_count'] + $sws['changes'];
+			if ( $total_c > 0 ) {
+				$job['replaced']++;
+				$sw_status = 'Updated: ' . $sws['thumb_count'] . ' featured image(s), ' . $sws['gallery_count'] . ' gallery(s), ' . $sws['changes'] . ' URL string(s)';
+			} else {
+				$job['not_found'][] = $sws['old_url'] . ' (no references found)';
+				$sw_status          = 'No references found anywhere';
+			}
+			if ( $rh ) {
+				fputcsv( $rh, array( $sws['old_url'], $sws['new_url'], $sws['old_id'], $sws['new_id'], $sws['thumb_count'], $sws['gallery_count'], $sws['changes'], 'Replaced', $sw_status ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fputcsv
+			}
+			$batch_log[] = array(
+				'url'    => $sws['old_url'],
+				'status' => $total_c > 0 ? 'replaced' : 'not_found',
+				'msg'    => $sw_status,
+			);
+			unset( $job['media_sw_state'] );
+			seobulkkit_clear_page_caches();
+			if ( $job['offset'] >= (int) $job['total'] ) {
+				$job['done'] = true;
+			}
+		} else {
+			$sw_pct      = round( ( $sws['offset'] / $total_ids ) * 100 );
+			$batch_log[] = array( 'url' => $sws['old_url'], 'status' => 'processing', 'msg' => 'Site-wide: processed ' . $sws['offset'] . '/' . $total_ids . ' posts (' . $sw_pct . '%)...' );
+		}
+
+		if ( $rh ) {
+			fclose( $rh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		}
+		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		update_option( SEOBULKKIT_MEDIA_OPTION_KEY, $job, false );
+		$payload = seobulkkit_media_progress_payload( $job );
+		if ( ! empty( $job['media_sw_state'] ) ) {
+			$_sws               = $job['media_sw_state'];
+			$payload['percent'] = min( 99, $payload['percent'] + (int) round( ( $_sws['offset'] / max( 1, count( $_sws['ids'] ) ) ) * ( 100.0 / max( 1, (int) $job['total'] ) ) ) );
+		}
+		$payload['rows'] = $batch_log;
+		wp_send_json_success( $payload );
+	}
+
 	$processed = 0;
 
 	while ( $processed < $batch_size && ( $row = fgetcsv( $fh ) ) !== false ) {
@@ -10465,10 +10743,32 @@ add_action( 'wp_ajax_' . SEOBULKKIT_MEDIA_AJAX_ACTION, function () {
 		$url_changed = 0;
 
 		if ( ! $preview ) {
-			seobulkkit_lnk_sitewide_content( $old_url, 'replace', $new_url, $url_changed );
-			seobulkkit_lnk_sitewide_elementor( $old_url, 'replace', $new_url, $url_changed );
-			seobulkkit_lnk_sitewide_postmeta( $old_url, $new_url, $url_changed );
-			seobulkkit_lnk_sitewide_wp_options( $old_url, $new_url, $url_changed );
+			// Paginated: query post IDs containing the URL and defer content/Elementor to chunks.
+			$sw_ids = seobulkkit_lnk_sitewide_query_ids( $old_url );
+			if ( empty( $sw_ids ) ) {
+				// No posts in content/Elementor; run postmeta + options immediately.
+				seobulkkit_lnk_sitewide_postmeta( $old_url, $new_url, $url_changed );
+				seobulkkit_lnk_sitewide_wp_options( $old_url, $new_url, $url_changed );
+			} else {
+				$job['media_sw_state'] = array(
+					'old_url'       => $old_url,
+					'new_url'       => $new_url,
+					'old_id'        => $old_id,
+					'new_id'        => $new_id,
+					'thumb_count'   => $thumb_count,
+					'gallery_count' => $gallery_count,
+					'ids'           => $sw_ids,
+					'offset'        => 0,
+					'posts_done'    => 0,
+					'changes'       => 0,
+				);
+				$batch_log[] = array(
+					'url'    => $old_url,
+					'status' => 'processing',
+					'msg'    => 'Site-wide: found ' . count( $sw_ids ) . ' post(s) to process...',
+				);
+				break;
+			}
 		} else {
 			// Preview: count occurrences without writing.
 			global $wpdb;
@@ -10525,7 +10825,7 @@ add_action( 'wp_ajax_' . SEOBULKKIT_MEDIA_AJAX_ACTION, function () {
 	fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 
 	$job['offset'] = $row_index;
-	if ( $row_index >= (int) $job['total'] ) {
+	if ( $row_index >= (int) $job['total'] && empty( $job['media_sw_state'] ) ) {
 		$job['done'] = true;
 		if ( ! $preview ) {
 			seobulkkit_clear_page_caches();

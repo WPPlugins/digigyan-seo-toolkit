@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, schema, bulk-edit, meta, alt-text
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.7.6
+Stable tag: 1.7.8
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -121,6 +121,14 @@ Yes. It swaps the attachment ID in both _thumbnail_id (featured image) and _prod
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.7.8 =
+* Fix: Progress bar now advances smoothly during multi-batch sitewide operations (Link Replace, Media Replace, Find & Replace link-mode and text-mode). Each AJAX call blends the current chunk offset into the overall percent so the bar moves continuously instead of jumping at the end of each CSV row.
+* Fix: Find & Replace sitewide text mode now also replaces matches in post titles. Previously post titles were silently skipped; they are now queried and updated in the same batched pass as post content and Elementor data.
+
+= 1.7.7 =
+* Fix: Link Replace site-wide scope now processes post content and Elementor data in batches of 50 posts per AJAX call instead of all matching posts in a single call. Progress is shown live in the console; menus, post meta, and wp_options run on the final batch where they complete quickly.
+* Fix: Media Replace now processes post content and Elementor data in batches of 50 posts per AJAX call for the same reason. Post meta and wp_options still run on the final batch. Both fixes prevent timeout on large sites (100+ matching posts).
 
 = 1.7.6 =
 * Fix: Find & Replace site-wide (`*`) text mode now processes posts in batches of 50 per AJAX call instead of all posts in a single call. Large sites with hundreds of matching posts (such as a site-wide word substitution across 388+ posts) no longer time out mid-run; the live console shows progress as each chunk completes.
