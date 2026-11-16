@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Ten SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, and performance (minify, browser caching, GZIP) via CSV upload.
- * Version:     1.7.8
+ * Version:     1.7.9
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.7.8' );
+define( 'SEOBULKKIT_VERSION', '1.7.9' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -8118,7 +8118,7 @@ add_action( 'wp_head', function () {
 				'~<script\s+type=["\']application/ld\+json["\'][^>]*>([\s\S]*?)</script>~i',
 				function ( $m ) use ( $our_map, &$replaced_types ) {
 					$d = json_decode( trim( $m[1] ), true );
-					if ( isset( $d['@type'] ) && isset( $our_map[ $d['@type'] ] ) ) {
+					if ( isset( $d['@type'] ) && is_string( $d['@type'] ) && isset( $our_map[ $d['@type'] ] ) ) {
 						$replaced_types[] = $d['@type'];
 						// Escape </script> (any case) inside JSON-LD to prevent HTML-parser tag breakout.
 						$safe_json = preg_replace( '~</script>~i', '<\/script>', wp_unslash( $our_map[ $d['@type'] ] ) );

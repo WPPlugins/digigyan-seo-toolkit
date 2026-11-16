@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, schema, bulk-edit, meta, alt-text
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.7.8
+Stable tag: 1.7.9
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -121,6 +121,9 @@ Yes. It swaps the attachment ID in both _thumbnail_id (featured image) and _prod
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.7.9 =
+* Fix: Schema injection no longer crashes on pages whose JSON-LD already contains an array `@type` (e.g. `["FAQPage","WebPage"]`). PHP 8 threw a TypeError when the array was used as an array key in `isset()`; a type guard now skips array `@type` values gracefully.
 
 = 1.7.8 =
 * Fix: Progress bar now advances smoothly during multi-batch sitewide operations (Link Replace, Media Replace, Find & Replace link-mode and text-mode). Each AJAX call blends the current chunk offset into the overall percent so the bar moves continuously instead of jumping at the end of each CSV row.
