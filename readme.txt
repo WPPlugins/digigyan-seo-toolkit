@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, schema, bulk-edit, meta, alt-text
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.7.9
+Stable tag: 1.7.11
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -121,6 +121,15 @@ Yes. It swaps the attachment ID in both _thumbnail_id (featured image) and _prod
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.7.11 =
+* Fix: Schema injection — `wp_unslash()` was incorrectly called on already-clean JSON from `get_post_meta()` in the `wp_head` replacement path. This stripped backslashes from the JSON, corrupting schema values that contained quoted strings (e.g. `"name": "O\"Brien"`). The footer path was unaffected; now both paths are consistent.
+* Fix: Schema injection — when our plugin replaced another plugin's JSON-LD block in `<head>`, the same schema type was also output in `<footer>` by our footer handler, creating a duplicate `<script type="application/ld+json">` block. The footer handler now skips `@type` values that were already placed in `<head>`.
+* Fix: Schema injection — `$our_map[ $d['@type'] ]` now guards with `is_string( $d['@type'] )` to match the existing guard on the matching side, preventing a PHP warning when a stored schema carries an array `@type`.
+* Fix: Defer JS — changed the already-deferred check from `strpos( $tag, 'defer' )` to `preg_match( '/\bdefer\b/', $tag )` so a script whose URL contains the substring "defer" (e.g. `/defer-load.js`) is not incorrectly skipped.
+
+= 1.7.10 =
+* Fix: GZIP compression `.htaccess` block now wraps the `Header append Vary User-Agent` directive inside `<IfModule mod_headers.c>`. Previously that line was guarded only by `<IfModule mod_deflate.c>`, causing an `Invalid command 'Header'` Apache 500 error on servers where `mod_deflate` is loaded but `mod_headers` is not.
 
 = 1.7.9 =
 * Fix: Schema injection no longer crashes on pages whose JSON-LD already contains an array `@type` (e.g. `["FAQPage","WebPage"]`). PHP 8 threw a TypeError when the array was used as an array key in `isset()`; a type guard now skips array `@type` values gracefully.

@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Ten SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, and performance (minify, browser caching, GZIP) via CSV upload.
- * Version:     1.7.9
+ * Version:     1.7.11
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.7.9' );
+define( 'SEOBULKKIT_VERSION', '1.7.11' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -8053,7 +8053,7 @@ add_action( 'wp_head', function () {
 			$our_map = array();
 			foreach ( $schemas as $json ) {
 				$d = json_decode( $json, true );
-				if ( isset( $d['@type'] ) ) {
+				if ( isset( $d['@type'] ) && is_string( $d['@type'] ) ) {
 					$our_map[ $d['@type'] ] = $json;
 				}
 			}
@@ -8121,7 +8121,7 @@ add_action( 'wp_head', function () {
 					if ( isset( $d['@type'] ) && is_string( $d['@type'] ) && isset( $our_map[ $d['@type'] ] ) ) {
 						$replaced_types[] = $d['@type'];
 						// Escape </script> (any case) inside JSON-LD to prevent HTML-parser tag breakout.
-						$safe_json = preg_replace( '~</script>~i', '<\/script>', wp_unslash( $our_map[ $d['@type'] ] ) );
+						$safe_json = preg_replace( '~</script>~i', '<\/script>', $our_map[ $d['@type'] ] );
 						return '<script type="application/ld+json" data-cfasync="false">' . "\n" . $safe_json . "\n" . '</script>';
 					}
 					return $m[0];
@@ -8134,6 +8134,11 @@ add_action( 'wp_head', function () {
 		echo $buffered;
 	}
 
+	// Let the footer handler know which @types we already placed in the head,
+	// so it doesn't output them again and create duplicate JSON-LD blocks.
+	if ( ! empty( $replaced_types ) ) {
+		$GLOBALS['seobulkkit_head_replaced_types'] = array_unique( $replaced_types );
+	}
 	unset( $GLOBALS['seobulkkit_head_ob_level'], $GLOBALS['seobulkkit_schema_map'] );
 }, 99999 );
 
@@ -8187,12 +8192,16 @@ add_action( 'wp_footer', function () {
 	}
 
 	if ( $stored ) {
-		$schemas = json_decode( $stored, true );
+		$schemas      = json_decode( $stored, true );
+		$head_replaced = isset( $GLOBALS['seobulkkit_head_replaced_types'] ) ? $GLOBALS['seobulkkit_head_replaced_types'] : array();
 		if ( is_array( $schemas ) && ! empty( $schemas ) ) {
 			foreach ( $schemas as $json ) {
 				$d = json_decode( $json, true );
-				if ( isset( $d['@type'] ) && in_array( $d['@type'], $footer_types, true ) ) {
-					continue; // already output by WooCommerce or another plugin
+				if ( isset( $d['@type'] ) && (
+					in_array( $d['@type'], $footer_types, true ) ||  // already in footer from another plugin
+					in_array( $d['@type'], $head_replaced, true )    // already placed in <head> by us
+				) ) {
+					continue;
 				}
 				$safe_json = preg_replace( '~</script>~i', '<\/script>', $json );
 				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON-LD script block; $safe_json has all </script> variants neutralised above and is structurally fixed markup, not user-visible text.
@@ -8201,7 +8210,7 @@ add_action( 'wp_footer', function () {
 		}
 	}
 
-	unset( $GLOBALS['seobulkkit_footer_ob_level'] );
+	unset( $GLOBALS['seobulkkit_footer_ob_level'], $GLOBALS['seobulkkit_head_replaced_types'] );
 }, 99999 );
 
 // Meta box: inspect and remove stored schemas on the post edit screen.
@@ -8959,8 +8968,8 @@ add_action( 'wp', function () {
 		$excludes    = array_filter( array_map( 'trim', explode( ',', $exclude_raw ) ) );
 
 		add_filter( 'script_loader_tag', function ( $tag, $handle, $src ) use ( $excludes ) {
-			// Skip if already deferred or async.
-			if ( strpos( $tag, 'defer' ) !== false || strpos( $tag, 'async' ) !== false ) {
+			// Skip if already deferred or async (match whole attribute word, not URL substrings).
+			if ( preg_match( '/\bdefer\b/', $tag ) || preg_match( '/\basync\b/', $tag ) ) {
 				return $tag;
 			}
 			foreach ( $excludes as $ex ) {
@@ -9031,7 +9040,9 @@ function seobulkkit_perf_htaccess_gzip_rules() {
     BrowserMatch ^Mozilla/4 gzip-only-text/html
     BrowserMatch ^Mozilla/4\.0[678] no-gzip
     BrowserMatch \bMSIE !no-gzip !gzip-only-text/html
-    Header append Vary User-Agent env=!dont-vary
+    <IfModule mod_headers.c>
+        Header append Vary User-Agent env=!dont-vary
+    </IfModule>
 </IfModule>
 # END Digigyan SEO Toolkit - GZIP Compression
 RULES;
