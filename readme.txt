@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, schema, bulk-edit, meta, alt-text
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.8.5
+Stable tag: 1.8.6
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -121,6 +121,9 @@ Yes. It swaps the attachment ID in both _thumbnail_id (featured image) and _prod
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.8.6 =
+* Fix: Link Fixer now correctly finds and replaces links stored in Elementor data with percent-encoded characters (e.g. %20 for a space) in the URL. Previously, Elementor's storage of such URLs as literal characters (a space instead of %20) caused the site-wide batch to skip those links even though the rendered page showed the encoded form. URL comparison, the Elementor meta LIKE query, and the raw-string replacement patterns now all normalize percent-encoded forms so they match their decoded equivalents.
 
 = 1.8.5 =
 * Fix: Find & Replace DOCX importer now correctly reads hyperlinks from DOCX files whose relationship IDs are alphanumeric (e.g. "rIdqvwoi9dy5q9foejkftc9j") instead of the numeric-only format (rId1, rId2). Previously these hyperlinks were silently dropped during import, causing the Find and Replace columns to appear as identical plain text and the row to be skipped with "Find and Replace produce identical text".

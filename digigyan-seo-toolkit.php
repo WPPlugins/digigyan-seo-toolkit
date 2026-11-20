@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Ten SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, and performance (minify, browser caching, GZIP) via CSV upload.
- * Version:     1.8.5
+ * Version:     1.8.6
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.8.5' );
+define( 'SEOBULKKIT_VERSION', '1.8.6' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -3864,6 +3864,7 @@ define( 'SEOBULKKIT_LNK_DEFAULT_BATCH', 5 );
  * ============================================================ */
 function seobulkkit_lnk_norm_url( $u ) {
 	$u = trim( html_entity_decode( (string) $u ) );
+	$u = urldecode( $u ); // normalize %20 → space, etc. so encoded and decoded forms compare equal
 	$u = preg_replace( '#^https?://#i', '', $u ); // drop scheme
 	$u = preg_replace( '#^www\.#i', '', $u );      // drop www.
 	$u = preg_replace( '~/?#/?$~', '', $u );        // drop a trailing empty hash fragment ("#", "#/", "/#/") some themes/builders append
@@ -4006,6 +4007,22 @@ function seobulkkit_lnk_raw_swap( $raw, $old_url, $action, $new_url, &$count ) {
 		$variants[] = array( $rr_trim, $target, '(?:/)?(?:#/?)?' );
 	}
 
+	// Percent-decoded fallback: Elementor may store a literal character (e.g. a space) where the
+	// user typed a percent-encoded form (%20).  esc_url() then encodes it back to %20 at render
+	// time, so the live page shows %20 but the DB value has a space.  Adding decoded variants here
+	// ensures those links are caught and replaced regardless of how they were stored.
+	$old_decoded = urldecode( $old_trim );
+	if ( $old_decoded !== $old_trim && $trailing_slashes < 2 ) {
+		$variants[] = array( str_replace( '/', '\\/', $old_decoded ), str_replace( '/', '\\/', $target ), '(?:\\\\/)?(?:#(?:\\\\/)?)?' );
+		$variants[] = array( $old_decoded, $target, '(?:/)?(?:#/?)?' );
+		$rr_dec_path = wp_parse_url( urldecode( $old_url ), PHP_URL_PATH );
+		if ( $rr_dec_path && strlen( $rr_dec_path ) > 1 ) {
+			$rr_dec_trim = rtrim( $rr_dec_path, '/' );
+			$variants[]  = array( str_replace( '/', '\\/', $rr_dec_trim ), str_replace( '/', '\\/', $target ), '(?:\\\\/)?(?:#(?:\\\\/)?)?' );
+			$variants[]  = array( $rr_dec_trim, $target, '(?:/)?(?:#/?)?' );
+		}
+	}
+
 	foreach ( $variants as $v ) {
 		list( $needle, $repl, $trail ) = $v;
 		if ( $needle === '' ) {
@@ -4138,6 +4155,35 @@ function seobulkkit_lnk_sitewide_query_ids( $old_url ) {
 			'%' . $wpdb->esc_like( $el_seed ) . '%'
 		)
 	) );
+
+	// Widen the Elementor meta search to catch two additional storage forms:
+	// 1. JSON-escaped slashes: Elementor may store "/path" as "\/path", so "\/irs-resolution"
+	//    does not match a plain-slash LIKE for "/irs-resolution".
+	// 2. Percent-decoded characters: a URL with %20 may be stored with a literal space instead,
+	//    so the LIKE for "%20" misses those rows.
+	$extra_el_seeds = array();
+	$el_seed_jesc   = str_replace( '/', '\\/', $el_seed ); // JSON-escaped form
+	if ( $el_seed_jesc !== $el_seed ) {
+		$extra_el_seeds[] = $el_seed_jesc;
+	}
+	$el_seed_dec = urldecode( $el_seed );
+	if ( $el_seed_dec !== $el_seed ) {
+		$extra_el_seeds[] = $el_seed_dec;                           // decoded plain form
+		$extra_el_seeds[] = str_replace( '/', '\\/', $el_seed_dec ); // decoded + JSON-escaped
+	}
+	foreach ( $extra_el_seeds as $xseed ) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch; caching returns stale results.
+		$xids   = array_map( 'intval', (array) $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT post_id FROM {$wpdb->postmeta}
+				 WHERE meta_key IN ('_elementor_data','_elementor_page_settings')
+				 AND meta_value LIKE %s",
+				'%' . $wpdb->esc_like( $xseed ) . '%'
+			)
+		) );
+		$el_ids = array_unique( array_merge( $el_ids, $xids ) );
+	}
+
 	return array_unique( array_merge( $content_ids, $el_ids ) );
 }
 
