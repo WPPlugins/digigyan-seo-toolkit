@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Ten SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, and performance (minify, browser caching, GZIP) via CSV upload.
- * Version:     1.8.2
+ * Version:     1.8.3
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.8.2' );
+define( 'SEOBULKKIT_VERSION', '1.8.3' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -3873,7 +3873,16 @@ function seobulkkit_lnk_norm_url( $u ) {
 function seobulkkit_lnk_url_match( $href, $old ) {
 	$href = seobulkkit_lnk_norm_url( $href );
 	$old  = seobulkkit_lnk_norm_url( $old );
-	return ( $href !== '' && $href === $old );
+	if ( $href !== '' && $href === $old ) {
+		return true;
+	}
+	// Root-relative href ("/path"): compare path-only vs the path portion of a full URL.
+	if ( $href !== '' && isset( $href[0] ) && $href[0] === '/' ) {
+		$href_path = ltrim( $href, '/' );
+		$old_path  = ltrim( preg_replace( '#^[^/]+#', '', $old ), '/' );
+		return $href_path !== '' && $href_path === $old_path;
+	}
+	return false;
 }
 
 /* ============================================================
@@ -3974,6 +3983,14 @@ function seobulkkit_lnk_raw_swap( $raw, $old_url, $action, $new_url, &$count ) {
 		// plain-slash form
 		array( $old_trim, $target, '(?:/)?(?:#/?)?' ),
 	);
+
+	// Also match root-relative form: Elementor sometimes stores "/path" instead of "https://domain/path".
+	$rr_path = wp_parse_url( $old_url, PHP_URL_PATH );
+	if ( $rr_path && strlen( $rr_path ) > 1 ) {
+		$rr_trim    = rtrim( $rr_path, '/' );
+		$variants[] = array( str_replace( '/', '\\/', $rr_trim ), str_replace( '/', '\\/', $target ), '(?:\\\\/)?(?:#(?:\\\\/)?)?' );
+		$variants[] = array( $rr_trim, $target, '(?:/)?(?:#/?)?' );
+	}
 
 	foreach ( $variants as $v ) {
 		list( $needle, $repl, $trail ) = $v;

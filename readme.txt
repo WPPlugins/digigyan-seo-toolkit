@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, schema, bulk-edit, meta, alt-text
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.8.2
+Stable tag: 1.8.3
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -121,6 +121,9 @@ Yes. It swaps the attachment ID in both _thumbnail_id (featured image) and _prod
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.8.3 =
+* Fix: Link Fixer now correctly finds and replaces links stored as root-relative paths (e.g. "/tax-services/page") when the user supplies a full URL as the search target. Previously, root-relative hrefs in page content and Elementor data were silently skipped.
 
 = 1.8.2 =
 * Improvement: Performance tab now shows a bold warning at the top advising users to enable one option at a time and test the site after each change.
