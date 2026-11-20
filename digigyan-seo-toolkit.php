@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Ten SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, and performance (minify, browser caching, GZIP) via CSV upload.
- * Version:     1.8.3
+ * Version:     1.8.5
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.8.3' );
+define( 'SEOBULKKIT_VERSION', '1.8.5' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -640,9 +640,10 @@ function seobulkkit_build_sample_docx( $paragraphs ) {
 			$esc  = htmlspecialchars( $text, ENT_XML1 | ENT_QUOTES, 'UTF-8' );
 			$rpr  = ! empty( $seg['bold'] ) ? '<w:rPr><w:b/></w:rPr>' : '';
 			if ( ! empty( $seg['href'] ) ) {
-				$rid           = 'rId' . ( $rid_counter++ );
+				$rid          = 'rId' . ( $rid_counter++ );
 				$rels[ $rid ] = $seg['href'];
-				$body         .= '<w:hyperlink r:id="' . esc_attr( $rid ) . '" w:history="1"><w:r>' . $rpr . '<w:t xml:space="preserve">' . $esc . '</w:t></w:r></w:hyperlink>';
+				$link_rpr     = '<w:rPr><w:rStyle w:val="Hyperlink"/>' . ( ! empty( $seg['bold'] ) ? '<w:b/>' : '' ) . '</w:rPr>';
+				$body        .= '<w:hyperlink r:id="' . esc_attr( $rid ) . '" w:history="1"><w:r>' . $link_rpr . '<w:t xml:space="preserve">' . $esc . '</w:t></w:r></w:hyperlink>';
 			} else {
 				$body .= '<w:r>' . $rpr . '<w:t xml:space="preserve">' . $esc . '</w:t></w:r>';
 			}
@@ -3977,12 +3978,25 @@ function seobulkkit_lnk_raw_swap( $raw, $old_url, $action, $new_url, &$count ) {
 	// Use $target as-is for replacement so trailing slashes the user specified are preserved.
 	// Trail also swallows an optional trailing empty hash fragment ("#", "#/") that some
 	// themes/page builders append to hrefs — without it, those links never exact-match.
-	$variants = array(
-		// escaped-slash form (typical Elementor storage): https:\/\/...
-		array( str_replace( '/', '\\/', $old_trim ), str_replace( '/', '\\/', $target ), '(?:\\\\/)?(?:#(?:\\\\/)?)?' ),
-		// plain-slash form
-		array( $old_trim, $target, '(?:/)?(?:#/?)?' ),
-	);
+	// When the user supplies a URL with two or more trailing slashes (a broken form like "//"),
+	// use that exact needle so only the broken variant is matched, not already-correct "/"  links.
+	// Otherwise use the stripped needle with an optional-slash trail so "/url" and "/url/" are
+	// treated as equivalent (the standard case).
+	$trailing_slashes = strlen( $old_url ) - strlen( rtrim( $old_url, '/' ) );
+	if ( $trailing_slashes >= 2 ) {
+		$one_slash = rtrim( $old_url, '/' ) . '/'; // needle = one slash; trail requires at least one more
+		$variants  = array(
+			array( str_replace( '/', '\\/', $one_slash ), str_replace( '/', '\\/', $target ), '(?:\\\\/)+(?:#(?:\\\\/)?)?' ),
+			array( $one_slash, $target, '(?:/)+(?:#/?)?' ),
+		);
+	} else {
+		$variants = array(
+			// escaped-slash form (typical Elementor storage): https:\/\/...
+			array( str_replace( '/', '\\/', $old_trim ), str_replace( '/', '\\/', $target ), '(?:\\\\/)?(?:#(?:\\\\/)?)?' ),
+			// plain-slash form
+			array( $old_trim, $target, '(?:/)?(?:#/?)?' ),
+		);
+	}
 
 	// Also match root-relative form: Elementor sometimes stores "/path" instead of "https://domain/path".
 	$rr_path = wp_parse_url( $old_url, PHP_URL_PATH );
@@ -6151,7 +6165,7 @@ function seobulkkit_docx_load_rels( $path ) {
 			}
 		}
 	}
-	if ( empty( $map ) && preg_match_all( '/Id="(rId\d+)"[^>]*Target="([^"]+)"[^>]*TargetMode="External"/', $rels_xml, $m, PREG_SET_ORDER ) ) {
+	if ( empty( $map ) && preg_match_all( '/Id="([^"]+)"[^>]*Target="([^"]+)"[^>]*TargetMode="External"/', $rels_xml, $m, PREG_SET_ORDER ) ) {
 		foreach ( $m as $row ) {
 			$map[ $row[1] ] = html_entity_decode( $row[2], ENT_QUOTES | ENT_XML1, 'UTF-8' );
 		}
@@ -6256,7 +6270,7 @@ function seobulkkit_docx_paragraphs_via_regex( $xml, $rels = array() ) {
 	foreach ( $p_matches[0] as $p_xml ) {
 		if ( ! empty( $rels ) ) {
 			$p_xml = preg_replace_callback(
-				'/<w:hyperlink\b[^>]*\br:id="(rId\d+)"[^>]*>(.*?)<\/w:hyperlink>/s',
+				'/<w:hyperlink\b[^>]*\br:id="([^\s"]+)"[^>]*>(.*?)<\/w:hyperlink>/s',
 				static function ( $m ) use ( $rels ) {
 					$rid       = $m[1];
 					$inner_raw = '';
