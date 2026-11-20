@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, schema, bulk-edit, meta, alt-text
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.8.1
+Stable tag: 1.8.2
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -121,6 +121,9 @@ Yes. It swaps the attachment ID in both _thumbnail_id (featured image) and _prod
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.8.2 =
+* Improvement: Performance tab now shows a bold warning at the top advising users to enable one option at a time and test the site after each change.
 
 = 1.8.1 =
 * Improvement: Link Fixer (site-wide mode) now batches all consecutive sitewide CSV rows into a single post scan instead of re-scanning all posts once per row. A CSV with 10 sitewide rules now requires 1 pass through all posts instead of 10, cutting processing time proportionally.

@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Ten SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, and performance (minify, browser caching, GZIP) via CSV upload.
- * Version:     1.8.1
+ * Version:     1.8.2
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.8.1' );
+define( 'SEOBULKKIT_VERSION', '1.8.2' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -550,6 +550,7 @@ function seobulkkit_tab_help( $active ) {
 
 	} elseif ( $active === 'perf' ) {
 		echo '<h2 style="margin-top:0;">Performance &ndash; how it works</h2>';
+		echo '<p><strong>Enable one option at a time and test your site after each change before enabling the next.</strong></p>';
 		echo '<p>Reduces CSS and JavaScript warnings flagged by SEO tools like SE Ranking and Semrush. Everything runs safely: the original files are never touched, and all optimizations can be toggled off in one click to restore the previous state.</p>';
 		echo '<ul style="list-style:disc;margin:0 0 8px 22px;">';
 		echo '<li><strong>Defer non-critical JS</strong> &ndash; Adds a <code>defer</code> attribute to <code>&lt;script&gt;</code> tags so JavaScript loads after HTML parsing. Scripts already marked <code>defer</code> or <code>async</code>, and any handles you exclude, are left unchanged.</li>';
