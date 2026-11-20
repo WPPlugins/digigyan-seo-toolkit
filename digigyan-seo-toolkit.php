@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Ten SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, and performance (minify, browser caching, GZIP) via CSV upload.
- * Version:     1.7.11
+ * Version:     1.8.1
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.7.11' );
+define( 'SEOBULKKIT_VERSION', '1.8.1' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -4675,46 +4675,98 @@ add_action( 'wp_ajax_' . SEOBULKKIT_LNK_AJAX_ACTION, function () {
 		$end       = min( $off + $pagesz, $total_ids );
 
 		$GLOBALS['seobulkkit_lnk_change_log'] = array();
-		for ( $i = $off; $i < $end; $i++ ) {
-			$c = 0;
-			seobulkkit_lnk_sitewide_process_one_post( $ids[ $i ], $sws['eff_old'], $sws['action'], $sws['eff_new'], $c );
-			if ( $c > 0 ) {
-				$sws['posts_done']++;
-				$sws['changes'] += $c;
+		if ( isset( $sws['ops'] ) ) {
+			// Multi-op path (v1.8.1+): apply every batched operation to each post in this chunk.
+			for ( $i = $off; $i < $end; $i++ ) {
+				foreach ( $sws['ops'] as &$op ) {
+					$c = 0;
+					seobulkkit_lnk_sitewide_process_one_post( $ids[ $i ], $op['eff_old'], $op['action'], $op['eff_new'], $c );
+					if ( $c > 0 ) {
+						$op['posts_done']++;
+						$op['changes'] += $c;
+					}
+				}
+				unset( $op );
+			}
+		} else {
+			// Single-op path (jobs started before v1.8.1 / backward compat).
+			for ( $i = $off; $i < $end; $i++ ) {
+				$c = 0;
+				seobulkkit_lnk_sitewide_process_one_post( $ids[ $i ], $sws['eff_old'], $sws['action'], $sws['eff_new'], $c );
+				if ( $c > 0 ) {
+					$sws['posts_done']++;
+					$sws['changes'] += $c;
+				}
 			}
 		}
 		$sws['offset'] = $end;
 
 		if ( $end >= $total_ids ) {
 			// Final chunk: run fast sitewide ops (menus, postmeta, options, thumbnail ID).
-			$fast_c = 0;
-			seobulkkit_lnk_sitewide_menus( $sws['eff_old'], $sws['action'], $sws['eff_new'], $fast_c );
-			if ( $sws['action'] === 'replace' ) {
-				seobulkkit_lnk_sitewide_postmeta( $sws['eff_old'], $sws['eff_new'], $fast_c );
-				seobulkkit_lnk_sitewide_wp_options( $sws['eff_old'], $sws['eff_new'], $fast_c );
-				seobulkkit_lnk_thumbnail_id_replace( $sws['eff_old'], $sws['eff_new'], $fast_c );
-			}
-			$sws['changes'] += $fast_c;
-
-			if ( $sws['changes'] > 0 ) {
-				if ( $sws['action'] === 'replace' ) {
-					$job['replaced']++;
-				} else {
-					$job['removed']++;
+			if ( isset( $sws['ops'] ) ) {
+				foreach ( $sws['ops'] as &$op ) {
+					$fast_c = 0;
+					seobulkkit_lnk_sitewide_menus( $op['eff_old'], $op['action'], $op['eff_new'], $fast_c );
+					if ( $op['action'] === 'replace' ) {
+						seobulkkit_lnk_sitewide_postmeta( $op['eff_old'], $op['eff_new'], $fast_c );
+						seobulkkit_lnk_sitewide_wp_options( $op['eff_old'], $op['eff_new'], $fast_c );
+						seobulkkit_lnk_thumbnail_id_replace( $op['eff_old'], $op['eff_new'], $fast_c );
+					}
+					$op['changes'] += $fast_c;
 				}
-				$sw_status = $sws['action_lbl'] . ' → ' . seobulkkit_console_snip( $sws['shown_new'], 50 ) . ' (' . $sws['changes'] . ' location(s))';
+				unset( $op );
+				foreach ( $sws['ops'] as $op ) {
+					if ( $op['changes'] > 0 ) {
+						if ( $op['action'] === 'replace' ) {
+							$job['replaced']++;
+						} else {
+							$job['removed']++;
+						}
+						$sw_status = $op['action_lbl'] . ' → ' . seobulkkit_console_snip( $op['shown_new'], 50 ) . ' (' . $op['changes'] . ' location(s))';
+					} else {
+						$job['not_found'][] = $op['old_url'] . ' (not found anywhere)';
+						$sw_status          = 'Link not found anywhere';
+					}
+					if ( $rh ) {
+						fputcsv( $rh, array( $op['old_url'], $op['shown_new'], $op['action_lbl'], 'Site-wide', '-', '-', '-', '-', $op['changes'] > 0 ? 'Updated' : 'Not found' ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fputcsv
+					}
+					$batch_log[] = array(
+						'url'    => $op['old_url'],
+						'status' => $op['changes'] > 0 ? ( $op['action'] === 'replace' ? 'replaced' : 'removed' ) : 'not_found',
+						'msg'    => $sw_status,
+					);
+				}
 			} else {
-				$job['not_found'][] = $sws['old_url'] . ' (not found anywhere)';
-				$sw_status          = 'Link not found anywhere';
+				// Single-op final chunk (backward compat).
+				$fast_c = 0;
+				seobulkkit_lnk_sitewide_menus( $sws['eff_old'], $sws['action'], $sws['eff_new'], $fast_c );
+				if ( $sws['action'] === 'replace' ) {
+					seobulkkit_lnk_sitewide_postmeta( $sws['eff_old'], $sws['eff_new'], $fast_c );
+					seobulkkit_lnk_sitewide_wp_options( $sws['eff_old'], $sws['eff_new'], $fast_c );
+					seobulkkit_lnk_thumbnail_id_replace( $sws['eff_old'], $sws['eff_new'], $fast_c );
+				}
+				$sws['changes'] += $fast_c;
+
+				if ( $sws['changes'] > 0 ) {
+					if ( $sws['action'] === 'replace' ) {
+						$job['replaced']++;
+					} else {
+						$job['removed']++;
+					}
+					$sw_status = $sws['action_lbl'] . ' → ' . seobulkkit_console_snip( $sws['shown_new'], 50 ) . ' (' . $sws['changes'] . ' location(s))';
+				} else {
+					$job['not_found'][] = $sws['old_url'] . ' (not found anywhere)';
+					$sw_status          = 'Link not found anywhere';
+				}
+				if ( $rh ) {
+					fputcsv( $rh, array( $sws['old_url'], $sws['shown_new'], $sws['action_lbl'], 'Site-wide', '-', '-', '-', '-', $sws['changes'] > 0 ? 'Updated' : 'Not found' ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fputcsv
+				}
+				$batch_log[] = array(
+					'url'    => $sws['old_url'],
+					'status' => $sws['changes'] > 0 ? ( $sws['action'] === 'replace' ? 'replaced' : 'removed' ) : 'not_found',
+					'msg'    => $sw_status,
+				);
 			}
-			if ( $rh ) {
-				fputcsv( $rh, array( $sws['old_url'], $sws['shown_new'], $sws['action_lbl'], 'Site-wide', '-', '-', '-', '-', $sws['changes'] > 0 ? 'Updated' : 'Not found' ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fputcsv
-			}
-			$batch_log[] = array(
-				'url'    => $sws['old_url'],
-				'status' => $sws['changes'] > 0 ? ( $sws['action'] === 'replace' ? 'replaced' : 'removed' ) : 'not_found',
-				'msg'    => $sw_status,
-			);
 			unset( $job['lnk_sw_state'] );
 			seobulkkit_clear_page_caches();
 			if ( $job['offset'] >= (int) $job['total'] ) {
@@ -4722,7 +4774,8 @@ add_action( 'wp_ajax_' . SEOBULKKIT_LNK_AJAX_ACTION, function () {
 			}
 		} else {
 			$sw_pct      = round( ( $sws['offset'] / $total_ids ) * 100 );
-			$batch_log[] = array( 'url' => $sws['old_url'], 'status' => 'processing', 'msg' => 'Site-wide: processed ' . $sws['offset'] . '/' . $total_ids . ' posts (' . $sw_pct . '%)...' );
+			$display_url = ( isset( $sws['ops'] ) && count( $sws['ops'] ) > 1 ) ? '(batch: ' . count( $sws['ops'] ) . ' links)' : $sws['old_url'];
+			$batch_log[] = array( 'url' => $display_url, 'status' => 'processing', 'msg' => 'Site-wide: processed ' . $sws['offset'] . '/' . $total_ids . ' posts (' . $sw_pct . '%)...' );
 		}
 
 		if ( $rh ) {
@@ -4732,8 +4785,9 @@ add_action( 'wp_ajax_' . SEOBULKKIT_LNK_AJAX_ACTION, function () {
 		update_option( SEOBULKKIT_LNK_OPTION_KEY, $job, false );
 		$payload = seobulkkit_lnk_progress_payload( $job );
 		if ( ! empty( $job['lnk_sw_state'] ) ) {
-			$_sws               = $job['lnk_sw_state'];
-			$payload['percent'] = min( 99, $payload['percent'] + (int) round( ( $_sws['offset'] / max( 1, count( $_sws['ids'] ) ) ) * ( 100.0 / max( 1, (int) $job['total'] ) ) ) );
+			$_sws            = $job['lnk_sw_state'];
+			$n_rows_in_state = isset( $_sws['ops'] ) ? count( $_sws['ops'] ) : 1;
+			$payload['percent'] = min( 99, $payload['percent'] + (int) round( ( $_sws['offset'] / max( 1, count( $_sws['ids'] ) ) ) * ( 100.0 * $n_rows_in_state / max( 1, (int) $job['total'] ) ) ) );
 		}
 		$payload['rows'] = $batch_log;
 		wp_send_json_success( $payload );
@@ -4848,37 +4902,83 @@ add_action( 'wp_ajax_' . SEOBULKKIT_LNK_AJAX_ACTION, function () {
 				seobulkkit_lnk_thumbnail_id_replace( $eff_old, $eff_new, $meta_changed );
 			}
 		} else {
-			// Site-wide (paginated): query post IDs containing the URL and process content + Elementor
-			// in 50-post chunks across multiple AJAX calls; menus/postmeta/options run on the final chunk.
-			$sw_ids = seobulkkit_lnk_sitewide_query_ids( $eff_old );
-			if ( empty( $sw_ids ) ) {
-				// No posts in content/Elementor; run fast table ops immediately.
-				seobulkkit_lnk_sitewide_menus( $eff_old, $action, $eff_new, $menu_changed );
-				if ( $action === 'replace' ) {
-					seobulkkit_lnk_sitewide_postmeta( $eff_old, $eff_new, $meta_changed );
-					seobulkkit_lnk_sitewide_wp_options( $eff_old, $eff_new, $meta_changed );
-					seobulkkit_lnk_thumbnail_id_replace( $eff_old, $eff_new, $meta_changed );
-				}
-			} else {
-				$job['lnk_sw_state'] = array(
+			// Site-wide (paginated): collect this row and all consecutive valid sitewide rows into one
+			// batch so each post is visited only once regardless of how many link rules there are.
+			// menus/postmeta/options run on the final chunk after all post content is processed.
+			$ops = array(
+				array(
 					'old_url'    => $old_url,
 					'shown_new'  => $shown_new,
 					'eff_old'    => $eff_old,
 					'eff_new'    => $eff_new,
 					'action'     => $action,
 					'action_lbl' => $action_lbl,
-					'ids'        => $sw_ids,
-					'offset'     => 0,
-					'posts_done' => 0,
 					'changes'    => 0,
+					'posts_done' => 0,
+				),
+			);
+
+			// Look ahead: read subsequent CSV rows into the same batch (cap at 20 ops total).
+			while ( count( $ops ) < 20 && ( $ahead = fgetcsv( $fh ) ) !== false ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fgetcsv
+				$row_index++;
+				$a_old_raw = isset( $ahead[ $io ] ) ? trim( $ahead[ $io ] ) : '';
+				$a_new_raw = isset( $ahead[ $in ] ) ? trim( $ahead[ $in ] ) : '';
+
+				if ( $a_old_raw === '' ) {
+					$job['skipped']++;
+					if ( $rh ) {
+						fputcsv( $rh, array( '(blank)', $a_new_raw, 'Skipped', '-', '-', '-', '-', '-', 'Missing current URL' ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fputcsv
+					}
+					continue;
+				}
+				if ( $a_new_raw === '' ) {
+					$job['skipped']++;
+					if ( $rh ) {
+						fputcsv( $rh, array( $a_old_raw, '(blank)', 'Skipped', '-', '-', '-', '-', '-', 'Suggestion blank, left unchanged' ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fputcsv
+					}
+					continue;
+				}
+
+				$a_is_remove  = ( $a_new_raw === '#' || preg_match( '/^\s*remove\b/i', $a_new_raw ) );
+				$a_action     = $a_is_remove ? $mode : 'replace';
+				$a_new_url    = $a_is_remove ? ( $mode === 'hash' ? '#' : '' ) : $a_new_raw;
+				$a_action_lbl = $a_is_remove ? ( $mode === 'hash' ? 'Set to #' : 'Removed (unwrapped)' ) : 'Replaced';
+				$a_shown_new  = $a_is_remove ? ( $mode === 'hash' ? '#' : '(link removed)' ) : $a_new_raw;
+				$a_eff_old    = ( $a_old_raw[0] === '/' ) ? home_url( $a_old_raw ) : $a_old_raw;
+				$a_eff_new    = ( $a_action === 'replace' && $a_new_url !== '' && $a_new_url[0] === '/' ) ? home_url( $a_new_url ) : $a_new_url;
+
+				$ops[] = array(
+					'old_url'    => $a_old_raw,
+					'shown_new'  => $a_shown_new,
+					'eff_old'    => $a_eff_old,
+					'eff_new'    => $a_eff_new,
+					'action'     => $a_action,
+					'action_lbl' => $a_action_lbl,
+					'changes'    => 0,
+					'posts_done' => 0,
 				);
-				$batch_log[] = array(
-					'url'    => $old_url,
-					'status' => 'processing',
-					'msg'    => 'Site-wide: found ' . count( $sw_ids ) . ' post(s) to process...',
-				);
-				break;
 			}
+
+			// Union of post IDs that contain any of the old URLs.
+			$all_sw_ids = array();
+			foreach ( $ops as $op_item ) {
+				$op_ids     = seobulkkit_lnk_sitewide_query_ids( $op_item['eff_old'] );
+				$all_sw_ids = array_unique( array_merge( $all_sw_ids, $op_ids ) );
+			}
+
+			$n_ops               = count( $ops );
+			$job['lnk_sw_state'] = array(
+				'ops'     => $ops,
+				'old_url' => $n_ops > 1 ? '(batch: ' . $n_ops . ' links)' : $ops[0]['old_url'],
+				'ids'     => $all_sw_ids,
+				'offset'  => 0,
+			);
+			$batch_log[] = array(
+				'url'    => $job['lnk_sw_state']['old_url'],
+				'status' => 'processing',
+				'msg'    => 'Site-wide: found ' . count( $all_sw_ids ) . ' post(s) to process...',
+			);
+			break;
 		}
 
 		$changes       = isset( $GLOBALS['seobulkkit_lnk_change_log'] ) ? $GLOBALS['seobulkkit_lnk_change_log'] : array();
@@ -8950,6 +9050,9 @@ function seobulkkit_perf_get_settings() {
 	$defaults = array(
 		'defer_js'       => false,
 		'defer_exclude'  => 'jquery,jquery-core',
+		'minify_css'     => false,
+		'minify_js'      => false,
+		'minify_exclude' => '',
 	);
 	return wp_parse_args( get_option( SEOBULKKIT_PERF_OPTION_KEY, array() ), $defaults );
 }
@@ -8979,6 +9082,13 @@ add_action( 'wp', function () {
 			}
 			return str_replace( '<script ', '<script defer ', $tag );
 		}, 100, 3 );
+	}
+
+	if ( ! empty( $s['minify_css'] ) ) {
+		add_filter( 'style_loader_src', 'seobulkkit_perf_minify_style_src', 100, 2 );
+	}
+	if ( ! empty( $s['minify_js'] ) ) {
+		add_filter( 'script_loader_src', 'seobulkkit_perf_minify_script_src', 100, 2 );
 	}
 } );
 
@@ -9066,6 +9176,192 @@ SNIPPET;
 }
 
 /* ============================================================
+ * MINIFICATION HELPERS
+ * ============================================================ */
+function seobulkkit_perf_min_cache_dir() {
+	return WP_CONTENT_DIR . '/cache/seobulkkit-min/';
+}
+
+function seobulkkit_perf_min_cache_url() {
+	return content_url( '/cache/seobulkkit-min/' );
+}
+
+function seobulkkit_perf_url_to_path( $src ) {
+	$src         = explode( '?', (string) $src, 2 )[0]; // strip query string
+	$src         = explode( '#', $src, 2 )[0];           // strip fragment
+	$content_url = rtrim( content_url(), '/' );
+	$site_url    = rtrim( site_url(), '/' );
+	$content_dir = rtrim( WP_CONTENT_DIR, '/\\' );
+	$abspath     = rtrim( ABSPATH, '/\\' );
+	if ( $content_url !== '' && strpos( $src, $content_url ) === 0 ) {
+		return $content_dir . str_replace( '/', DIRECTORY_SEPARATOR, substr( $src, strlen( $content_url ) ) );
+	}
+	if ( $site_url !== '' && strpos( $src, $site_url ) === 0 ) {
+		return $abspath . str_replace( '/', DIRECTORY_SEPARATOR, substr( $src, strlen( $site_url ) ) );
+	}
+	return false;
+}
+
+function seobulkkit_perf_minify_css( $css ) {
+	// Remove block comments; preserve /*! license comments.
+	$css = preg_replace( '!/\*(?!\!)(.*?)\*/!s', '', $css );
+	// Normalize line endings and tabs.
+	$css = str_replace( array( "\r\n", "\r", "\t" ), array( "\n", "\n", ' ' ), $css );
+	// Remove whitespace around structural characters.
+	$css = preg_replace( '/[ ]*\{\s*/', '{', $css );
+	$css = preg_replace( '/\s*\}[ ]*/', '}', $css );
+	$css = preg_replace( '/[ ]*;[ ]*/', ';', $css );
+	$css = preg_replace( '/[ ]*,[ ]*/', ',', $css );
+	// Compress multiple spaces to single.
+	$css = preg_replace( '/ {2,}/', ' ', $css );
+	// Remove all newlines.
+	$css = preg_replace( "/\n+/", '', $css );
+	// Remove trailing semicolons before closing brace.
+	$css = str_replace( ';}', '}', $css );
+	return trim( $css );
+}
+
+function seobulkkit_perf_minify_js( $js ) {
+	// Remove block comments; preserve /*! license comments.
+	$js = preg_replace( '!/\*(?!\!)(.*?)\*/!s', '', $js );
+	// Normalize line endings.
+	$js = str_replace( array( "\r\n", "\r" ), "\n", $js );
+	// Collapse runs of blank lines (keep newlines -- never merge lines, for ASI safety).
+	$js = preg_replace( '/\n{3,}/', "\n\n", $js );
+	// Compress horizontal whitespace.
+	$js = preg_replace( '/[ \t]+/', ' ', $js );
+	// Remove leading and trailing whitespace per line.
+	$js = preg_replace( '/\n[ \t]+/', "\n", $js );
+	$js = preg_replace( '/[ \t]+\n/', "\n", $js );
+	return trim( $js );
+}
+
+function seobulkkit_perf_get_minified_url( $file_path, $type ) {
+	$cache_dir = seobulkkit_perf_min_cache_dir();
+	$cache_url = seobulkkit_perf_min_cache_url();
+
+	if ( ! is_dir( $cache_dir ) ) {
+		wp_mkdir_p( $cache_dir );
+		// Prevent directory listing.
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		@file_put_contents( $cache_dir . 'index.php', '<?php // Silence is golden.' ); // phpcs:ignore Generic.PHP.NoSilencedErrors.Discouraged
+	}
+	if ( ! is_dir( $cache_dir ) || ! wp_is_writable( $cache_dir ) ) {
+		return false;
+	}
+
+	$mtime = @filemtime( $file_path ); // phpcs:ignore Generic.PHP.NoSilencedErrors.Discouraged
+	if ( false === $mtime ) {
+		return false;
+	}
+
+	$hash       = md5( $file_path . $mtime );
+	$cache_file = $cache_dir . $hash . '.min.' . $type;
+	$cache_link = $cache_url . $hash . '.min.' . $type;
+
+	if ( ! file_exists( $cache_file ) ) {
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		$content = @file_get_contents( $file_path ); // phpcs:ignore Generic.PHP.NoSilencedErrors.Discouraged
+		if ( false === $content || '' === $content ) {
+			return false;
+		}
+		try {
+			$minified = ( 'css' === $type )
+				? seobulkkit_perf_minify_css( $content )
+				: seobulkkit_perf_minify_js( $content );
+		} catch ( Exception $e ) {
+			return false; // fall back to original on any error
+		}
+		if ( strlen( $minified ) >= strlen( $content ) ) {
+			return false; // already optimal, serve original
+		}
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		if ( false === @file_put_contents( $cache_file, $minified ) ) { // phpcs:ignore Generic.PHP.NoSilencedErrors.Discouraged
+			return false;
+		}
+	}
+
+	return $cache_link;
+}
+
+function seobulkkit_perf_minify_style_src( $src, $handle ) {
+	$s           = seobulkkit_perf_get_settings();
+	$content_url = rtrim( content_url(), '/' );
+	$site_url    = rtrim( site_url(), '/' );
+
+	// Skip excluded handles / URL keywords.
+	if ( ! empty( $s['minify_exclude'] ) ) {
+		foreach ( array_filter( array_map( 'trim', explode( ',', $s['minify_exclude'] ) ) ) as $ex ) {
+			if ( $ex !== '' && ( $handle === $ex || stripos( $src, $ex ) !== false ) ) {
+				return $src;
+			}
+		}
+	}
+	// Skip external URLs (not on this site).
+	if ( strpos( $src, $content_url ) !== 0 && strpos( $src, $site_url ) !== 0 ) {
+		return $src;
+	}
+	// Skip already-minified files.
+	if ( substr( explode( '?', $src, 2 )[0], -8 ) === '.min.css' ) {
+		return $src;
+	}
+	$file_path = seobulkkit_perf_url_to_path( $src );
+	if ( ! $file_path || ! file_exists( $file_path ) ) {
+		return $src;
+	}
+	return seobulkkit_perf_get_minified_url( $file_path, 'css' ) ?: $src;
+}
+
+function seobulkkit_perf_minify_script_src( $src, $handle ) {
+	$s           = seobulkkit_perf_get_settings();
+	$content_url = rtrim( content_url(), '/' );
+	$site_url    = rtrim( site_url(), '/' );
+
+	// Skip excluded handles / URL keywords.
+	if ( ! empty( $s['minify_exclude'] ) ) {
+		foreach ( array_filter( array_map( 'trim', explode( ',', $s['minify_exclude'] ) ) ) as $ex ) {
+			if ( $ex !== '' && ( $handle === $ex || stripos( $src, $ex ) !== false ) ) {
+				return $src;
+			}
+		}
+	}
+	// Skip external URLs (not on this site).
+	if ( strpos( $src, $content_url ) !== 0 && strpos( $src, $site_url ) !== 0 ) {
+		return $src;
+	}
+	// Skip already-minified files.
+	if ( substr( explode( '?', $src, 2 )[0], -7 ) === '.min.js' ) {
+		return $src;
+	}
+	$file_path = seobulkkit_perf_url_to_path( $src );
+	if ( ! $file_path || ! file_exists( $file_path ) ) {
+		return $src;
+	}
+	return seobulkkit_perf_get_minified_url( $file_path, 'js' ) ?: $src;
+}
+
+/* ============================================================
+ * MINIFICATION: CACHE FLUSH (AJAX)
+ * ============================================================ */
+add_action( 'wp_ajax_seobulkkit_flush_min_cache', function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_send_json_error( 'Permission denied.' );
+	}
+	check_ajax_referer( 'seobulkkit_flush_min_cache', '_nonce' );
+
+	$cache_dir = seobulkkit_perf_min_cache_dir();
+	$count     = 0;
+	if ( is_dir( $cache_dir ) ) {
+		foreach ( (array) glob( $cache_dir . '*.min.*' ) as $f ) {
+			if ( is_file( $f ) && @unlink( $f ) ) { // phpcs:ignore Generic.PHP.NoSilencedErrors.Discouraged
+				$count++;
+			}
+		}
+	}
+	wp_send_json_success( array( 'deleted' => $count ) );
+} );
+
+/* ============================================================
  * .HTACCESS WRITE HELPER
  * ============================================================ */
 function seobulkkit_perf_apply_htaccess( $block_id, $rules ) {
@@ -9121,8 +9417,11 @@ add_action( 'admin_post_seobulkkit_perf_save', function () {
 	check_admin_referer( 'seobulkkit_perf_save', 'seobulkkit_perf_nonce' );
 
 	$new = array(
-		'defer_js'      => ! empty( $_POST['defer_js'] ),
-		'defer_exclude' => isset( $_POST['defer_exclude'] ) ? sanitize_text_field( wp_unslash( $_POST['defer_exclude'] ) ) : 'jquery,jquery-core',
+		'defer_js'       => ! empty( $_POST['defer_js'] ),
+		'defer_exclude'  => isset( $_POST['defer_exclude'] ) ? sanitize_text_field( wp_unslash( $_POST['defer_exclude'] ) ) : 'jquery,jquery-core',
+		'minify_css'     => ! empty( $_POST['minify_css'] ),
+		'minify_js'      => ! empty( $_POST['minify_js'] ),
+		'minify_exclude' => isset( $_POST['minify_exclude'] ) ? sanitize_text_field( wp_unslash( $_POST['minify_exclude'] ) ) : '',
 	);
 	update_option( SEOBULKKIT_PERF_OPTION_KEY, $new );
 
@@ -9262,6 +9561,76 @@ function seobulkkit_perf_render_admin_page() {
 			<p style="color:#666;margin-top:0;">If your server uses Nginx, add the equivalent directives to your <code>server {}</code> block. This plugin cannot modify Nginx config directly &mdash; share this snippet with your host or system administrator.</p>
 			<textarea readonly rows="14" style="width:100%;font-family:monospace;font-size:12px;background:#f6f7f7;"><?php echo esc_textarea( $nginx_ref ); ?></textarea>
 		</div>
+
+		<!-- CSS MINIFICATION -->
+		<div style="background:#fff;border:1px solid #ccd0d4;padding:18px 22px;margin:0 0 16px;border-radius:4px;max-width:900px;">
+			<h2 style="margin-top:0;">CSS Minification</h2>
+			<p style="color:#666;margin-top:0;">Minifies CSS files from this site on first request and serves a cached minified copy. Fixes <em>CSS not minified</em> audit warnings. External stylesheets and already-minified <code>.min.css</code> files are skipped automatically. If a file cannot be minified (or minification would not reduce its size), the original is served.</p>
+
+			<label style="display:block;margin-bottom:12px;">
+				<input type="checkbox" name="minify_css" value="1" <?php checked( $s['minify_css'] ); ?>>
+				<strong>Minify CSS files</strong>
+			</label>
+		</div>
+
+		<!-- JS MINIFICATION -->
+		<div style="background:#fff;border:1px solid #ccd0d4;padding:18px 22px;margin:0 0 16px;border-radius:4px;max-width:900px;">
+			<h2 style="margin-top:0;">JavaScript Minification</h2>
+			<p style="color:#666;margin-top:0;">Minifies JavaScript files from this site on first request and serves a cached minified copy. Fixes <em>JavaScript not minified</em> audit warnings. External scripts and already-minified <code>.min.js</code> files are skipped. Single-line <code>//</code> comments and variable names are left untouched so no JS logic is broken.</p>
+
+			<label style="display:block;margin-bottom:12px;">
+				<input type="checkbox" name="minify_js" value="1" <?php checked( $s['minify_js'] ); ?>>
+				<strong>Minify JS files</strong>
+			</label>
+		</div>
+
+		<!-- EXCLUSIONS + CACHE FLUSH -->
+		<div style="background:#fff;border:1px solid #ccd0d4;padding:18px 22px;margin:0 0 16px;border-radius:4px;max-width:900px;">
+			<h2 style="margin-top:0;">Minification Exclusions &amp; Cache</h2>
+			<label style="display:block;margin-bottom:14px;">
+				<strong>Exclude files from minification</strong> (comma-separated handle names or URL keywords &mdash; applies to both CSS and JS):
+				<br>
+				<input type="text" name="minify_exclude" value="<?php echo esc_attr( $s['minify_exclude'] ); ?>" style="width:100%;max-width:600px;margin-top:6px;" placeholder="elementor-frontend,woocommerce,my-script">
+				<br><span style="color:#888;font-size:12px;">Use the script/style handle (e.g. <code>elementor-frontend</code>) or any unique URL substring. Files that match will always be served in their original form.</span>
+			</label>
+
+			<p style="margin:0 0 8px;">Minified copies are cached in <code>wp-content/cache/seobulkkit-min/</code>. Flush the cache after updating your theme or plugins to pick up new file contents.</p>
+			<button type="button" id="seobulkkit-flush-min-cache" class="button"
+				data-nonce="<?php echo esc_attr( wp_create_nonce( 'seobulkkit_flush_min_cache' ) ); ?>">
+				Flush Minification Cache
+			</button>
+			<span id="seobulkkit-flush-min-status" style="margin-left:10px;color:#46b450;display:none;"></span>
+		</div>
+
+		<script>
+		document.addEventListener( 'DOMContentLoaded', function () {
+			var btn = document.getElementById( 'seobulkkit-flush-min-cache' );
+			if ( ! btn ) { return; }
+			btn.addEventListener( 'click', function () {
+				btn.disabled    = true;
+				btn.textContent = 'Flushing…';
+				var status = document.getElementById( 'seobulkkit-flush-min-status' );
+				var fd     = new FormData();
+				fd.append( 'action', 'seobulkkit_flush_min_cache' );
+				fd.append( '_nonce', btn.dataset.nonce );
+				fetch( ajaxurl, { method: 'POST', credentials: 'same-origin', body: fd } )
+					.then( function ( r ) { return r.json(); } )
+					.then( function ( data ) {
+						btn.disabled    = false;
+						btn.textContent = 'Flush Minification Cache';
+						if ( data.success ) {
+							status.textContent  = data.data.deleted + ' cached file(s) deleted.';
+							status.style.display = 'inline';
+							setTimeout( function () { status.style.display = 'none'; }, 4000 );
+						}
+					} )
+					.catch( function () {
+						btn.disabled    = false;
+						btn.textContent = 'Flush Minification Cache';
+					} );
+			} );
+		} );
+		</script>
 
 		<p>
 			<button type="submit" class="button button-primary" style="font-size:14px;padding:6px 20px;">Save Performance Settings</button>

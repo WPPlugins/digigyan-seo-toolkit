@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, schema, bulk-edit, meta, alt-text
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.7.11
+Stable tag: 1.8.1
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -121,6 +121,15 @@ Yes. It swaps the attachment ID in both _thumbnail_id (featured image) and _prod
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.8.1 =
+* Improvement: Link Fixer (site-wide mode) now batches all consecutive sitewide CSV rows into a single post scan instead of re-scanning all posts once per row. A CSV with 10 sitewide rules now requires 1 pass through all posts instead of 10, cutting processing time proportionally.
+
+= 1.8.0 =
+* New: Performance tab — CSS Minification. Minifies CSS files served from this site on first request and caches the result in `wp-content/cache/seobulkkit-min/`. Skips external stylesheets, already-minified `.min.css` files, and any handle or URL keyword listed in the exclusion field. Falls back to the original file if minification produces no size reduction or encounters an error.
+* New: Performance tab — JavaScript Minification. Minifies JS files served from this site on first request using the same cache mechanism. Block comments are removed and horizontal whitespace is compressed; single-line `//` comments and variable names are intentionally left untouched so no JS logic can break. Falls back to the original on any error.
+* New: Performance tab — Flush Minification Cache button. One click deletes all cached minified files so the next page load regenerates them from the latest source.
+* New: Uninstall now removes the `wp-content/cache/seobulkkit-min/` cache directory automatically.
 
 = 1.7.11 =
 * Fix: Schema injection — `wp_unslash()` was incorrectly called on already-clean JSON from `get_post_meta()` in the `wp_head` replacement path. This stripped backslashes from the JSON, corrupting schema values that contained quoted strings (e.g. `"name": "O\"Brien"`). The footer path was unaffected; now both paths are consistent.

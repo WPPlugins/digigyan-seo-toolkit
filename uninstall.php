@@ -35,6 +35,17 @@ if ( file_exists( $seobulkkit_htaccess ) && wp_is_writable( $seobulkkit_htaccess
 	}
 }
 
+// ── Remove minification cache directory ──────────────────────────────────────
+$seobulkkit_min_cache = WP_CONTENT_DIR . '/cache/seobulkkit-min/';
+if ( is_dir( $seobulkkit_min_cache ) ) {
+	foreach ( (array) glob( $seobulkkit_min_cache . '*' ) as $seobulkkit_cache_f ) {
+		if ( is_file( $seobulkkit_cache_f ) ) {
+			@unlink( $seobulkkit_cache_f ); // phpcs:ignore Generic.PHP.NoSilencedErrors.Discouraged
+		}
+	}
+	@rmdir( $seobulkkit_min_cache ); // phpcs:ignore Generic.PHP.NoSilencedErrors.Discouraged
+}
+
 // NOTE: Post meta (_seobulkkit_schema_json), meta titles, descriptions, alt texts,
 // canonical URLs, and all content edits made by the plugin are intentionally kept.
 // Uninstalling the plugin should not undo the changes it applied to the site.
