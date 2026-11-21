@@ -22,6 +22,7 @@ delete_option( 'seobulkkit_fnr_job' );
 delete_option( 'seobulkkit_canonical_job' );
 delete_option( 'seobulkkit_schema_job' );
 delete_option( 'seobulkkit_perf_settings' );
+delete_option( 'seobulkkit_blog_job' );
 
 // ── Remove the Performance .htaccess rule blocks (browser caching + GZIP) ─────
 $seobulkkit_htaccess = ABSPATH . '.htaccess';
@@ -32,6 +33,16 @@ if ( file_exists( $seobulkkit_htaccess ) && wp_is_writable( $seobulkkit_htaccess
 		$seobulkkit_ht = preg_replace( '/#\s*BEGIN Digigyan SEO Toolkit - [\s\S]*?#\s*END Digigyan SEO Toolkit - [^\n]*\n?/', '', $seobulkkit_ht );
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents, PluginCheck.CodeAnalysis.WriteFile.ABSPATHDetected -- cleaning .htaccess at ABSPATH on uninstall; WP_Filesystem is not available in uninstall context.
 		file_put_contents( $seobulkkit_htaccess, $seobulkkit_ht );
+	}
+}
+
+// ── Remove blog optimization uploaded DOCX files ─────────────────────────────
+$seobulkkit_blog_dir = WP_CONTENT_DIR . '/uploads/digigyan-seo-toolkit/';
+if ( is_dir( $seobulkkit_blog_dir ) ) {
+	foreach ( (array) glob( $seobulkkit_blog_dir . '*.docx' ) as $seobulkkit_blog_f ) {
+		if ( is_file( $seobulkkit_blog_f ) ) {
+			@unlink( $seobulkkit_blog_f ); // phpcs:ignore Generic.PHP.NoSilencedErrors.Discouraged
+		}
 	}
 }
 

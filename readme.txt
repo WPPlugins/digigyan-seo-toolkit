@@ -3,16 +3,16 @@ Contributors: vishaldmexpert
 Tags: seo, schema, bulk-edit, meta, alt-text
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 1.8.6
+Stable tag: 1.9.0
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Bulk-edit meta titles, alt text, links, H1s, schema, and run find & replace via CSV. Works with Yoast, Rank Math, AIOSEO, SEOPress, and more.
+Bulk-edit meta titles, alt text, links, H1s, schema, and run find & replace via CSV. Optimize blog posts from DOCX suggestion docs. Works with Yoast, Rank Math, AIOSEO, SEOPress, and more.
 
 == Description ==
 
-**Digigyan SEO Toolkit** gives you ten SEO and content tools under one tabbed admin page. No more editing posts one by one — upload a CSV and let the plugin do the heavy lifting.
+**Digigyan SEO Toolkit** gives you eleven SEO and content tools under one tabbed admin page. No more editing posts one by one — upload a CSV or DOCX and let the plugin do the heavy lifting.
 
 = SEO Meta Importer =
 Bulk-update the SEO **meta title** and **meta description** for any public URL on your site: pages, posts, category and tag pages, custom taxonomies, custom post types, and the static front page.
@@ -80,6 +80,22 @@ Swap one Media Library image for another across your **entire database** without
 = Performance =
 Reduce the CSS and JS warnings flagged by SE Ranking and Semrush. Generate **browser-caching** and **GZIP/Brotli** `.htaccess` rules you can copy or apply in one click, and defer non-critical JavaScript. Every optimization can be toggled off to restore the previous state.
 
+= Blog Optimization =
+Apply a full set of on-page SEO changes to any post directly from a **Blog Optimization Suggestion** `.docx` file prepared in the standard format. Upload one document or many at once; the plugin shows a per-document preview table of every planned change before anything is saved. Tick the actions you want and click **Apply Selected Documents**.
+
+**What is automated:**
+* Set post category and add tags
+* Update SEO meta title and description (Yoast, Rank Math, AIOSEO)
+* Rename the H1 heading (in Gutenberg content, Elementor data, or post title)
+* Insert internal links using tolerant text matching
+* Update image alt text (featured image and content images)
+* Sideload a new image from a URL or an embedded image in the DOCX and insert it at the specified location
+* Insert a CTA button at a named location
+* Insert a contact form shortcode (auto-detected from the contact page, or supply `Form Shortcode:` in the document)
+* Add or replace JSON-LD structured data (BlogPosting, FAQPage, etc.)
+
+A downloadable CSV report is generated after each run. For posts not yet published, upload a companion content `.docx` alongside the suggestion document.
+
 = General Features =
 * The CSV/DOCX tools run batched inside wp-admin with **pause/resume** support — safe for large sites and shared hosting.
 * **Downloadable CSV reports** after each run.
@@ -92,7 +108,7 @@ Reduce the CSS and JS warnings flagged by SE Ranking and Semrush. Generate **bro
 1. Upload the `digigyan-seo-toolkit` folder to the `/wp-content/plugins/` directory, or install directly through the WordPress plugin screen.
 2. Activate the plugin through the **Plugins** screen in WordPress.
 3. Navigate to **Digigyan SEO Toolkit** in the left admin menu.
-4. Choose a tab (SEO Meta, Alt Text, Link Replace, Anchor Text, H1 Fixer, Find & Replace, Canonical, Schema, Media Replace, or Performance), download its sample file, fill it in, and upload. (Performance has no upload — just toggles.)
+4. Choose a tab (SEO Meta, Alt Text, Link Replace, Anchor Text, H1 Fixer, Find & Replace, Canonical, Schema, Media Replace, Performance, or Blog Optimization), download its sample file, fill it in, and upload. (Performance has no upload -- just toggles.)
 
 == Frequently Asked Questions ==
 
@@ -121,6 +137,9 @@ Yes. It swaps the attachment ID in both _thumbnail_id (featured image) and _prod
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.9.0 =
+* New: Blog Optimization tab -- upload one or more Blog Optimization Suggestion DOCX files; the plugin parses each document, shows a per-document preview of every planned change with per-action checkboxes, and applies the selected actions sequentially. Automates category/tag assignment, SEO meta title and description, H1 rename, internal link insertion, image alt text, new image sideload and placement, CTA button insertion, contact form shortcode insertion, and JSON-LD schema. A downloadable CSV report is generated after each run. Supports Yoast, Rank Math, AIOSEO, Elementor, and standard Gutenberg/classic post content.
 
 = 1.8.6 =
 * Fix: Link Fixer now correctly finds and replaces links stored in Elementor data with percent-encoded characters (e.g. %20 for a space) in the URL. Previously, Elementor's storage of such URLs as literal characters (a space instead of %20) caused the site-wide batch to skip those links even though the rendered page showed the encoded form. URL comparison, the Elementor meta LIKE query, and the raw-string replacement patterns now all normalize percent-encoded forms so they match their decoded equivalents.

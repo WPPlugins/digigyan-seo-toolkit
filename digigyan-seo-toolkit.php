@@ -2,8 +2,8 @@
 /**
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
- * Description: Ten SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, and performance (minify, browser caching, GZIP) via CSV upload.
- * Version:     1.8.6
+ * Description: Eleven SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, performance (minify, browser caching, GZIP), and blog optimization via DOCX upload.
+ * Version:     1.9.0
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.8.6' );
+define( 'SEOBULKKIT_VERSION', '1.9.0' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -100,8 +100,8 @@ function seobulkkit_render_page() {
 	if ( ! current_user_can( 'manage_options' ) ) {
 		return;
 	}
-	$tabs   = array( 'meta' => 'SEO Meta', 'alt' => 'Alt Text', 'links' => 'Link Replace', 'anchor' => 'Anchor Text Fixer', 'h1' => 'H1 Fixer', 'fnr' => 'Find & Replace', 'canonical' => 'Canonical', 'schema' => 'Schema', 'media' => 'Media Replace', 'perf' => 'Performance' );
-	$icons  = array( 'meta' => 'dashicons-edit-page', 'alt' => 'dashicons-format-image', 'links' => 'dashicons-admin-links', 'anchor' => 'dashicons-editor-insertmore', 'h1' => 'dashicons-heading', 'fnr' => 'dashicons-search', 'canonical' => 'dashicons-admin-site-alt3', 'schema' => 'dashicons-editor-code', 'media' => 'dashicons-images-alt2', 'perf' => 'dashicons-performance' );
+	$tabs   = array( 'meta' => 'SEO Meta', 'alt' => 'Alt Text', 'links' => 'Link Replace', 'anchor' => 'Anchor Text Fixer', 'h1' => 'H1 Fixer', 'fnr' => 'Find & Replace', 'canonical' => 'Canonical', 'schema' => 'Schema', 'media' => 'Media Replace', 'perf' => 'Performance', 'blog' => 'Blog Optimization' );
+	$icons  = array( 'meta' => 'dashicons-edit-page', 'alt' => 'dashicons-format-image', 'links' => 'dashicons-admin-links', 'anchor' => 'dashicons-editor-insertmore', 'h1' => 'dashicons-heading', 'fnr' => 'dashicons-search', 'canonical' => 'dashicons-admin-site-alt3', 'schema' => 'dashicons-editor-code', 'media' => 'dashicons-images-alt2', 'perf' => 'dashicons-performance', 'blog' => 'dashicons-welcome-write-blog' );
 	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tab switcher; value is allowlisted against $tabs array.
 	$active = ( isset( $_GET['tab'] ) && isset( $tabs[ $_GET['tab'] ] ) ) ? sanitize_key( $_GET['tab'] ) : 'meta';
 
@@ -141,6 +141,8 @@ function seobulkkit_render_page() {
 		seobulkkit_media_render_admin_page();
 	} elseif ( $active === 'perf' ) {
 		seobulkkit_perf_render_admin_page();
+	} elseif ( $active === 'blog' ) {
+		seobulkkit_blog_render_admin_page();
 	} else {
 		seobulkkit_meta_render_admin_page();
 	}
@@ -576,6 +578,37 @@ function seobulkkit_tab_help( $active ) {
 		echo '</ol>';
 		echo '<p>Both images must be in your Media Library before running. The run updates every reference &mdash; featured images, WooCommerce product galleries, Elementor image widgets, page content &mdash; from the old attachment to the new one. Clear caches afterwards.</p>';
 		echo '<p style="margin-bottom:0;"><a href="' . esc_url( $sample( 'seobulkkit_sample_media' ) ) . '" class="button button-secondary">Download sample CSV</a></p>';
+
+	} elseif ( $active === 'blog' ) {
+		echo '<h2 style="margin-top:0;">Blog Optimization &ndash; how it works</h2>';
+		echo '<p>Upload one or more <strong>Blog Optimization Suggestion</strong> <code>.docx</code> files prepared in the standard format. The plugin parses each document and shows a preview table of every planned change. You then tick the actions you want to run and click <strong>Apply Selected Documents</strong>.</p>';
+		echo '<p style="margin-bottom:4px;"><strong>Supported actions (automated):</strong></p>';
+		echo '<ul style="list-style:disc;margin:0 0 8px 22px;">';
+		echo '<li>Set or create a post category and add tags</li>';
+		echo '<li>Update SEO meta title and description (Yoast, RankMath, AIOSEO)</li>';
+		echo '<li>Rename H1 (in content, Elementor, or post title)</li>';
+		echo '<li>Insert internal links using tolerant text matching</li>';
+		echo '<li>Update image alt text (featured and content images)</li>';
+		echo '<li>Sideload a new image from URL or embedded DOCX file and place it in the post</li>';
+		echo '<li>Insert a CTA button at the specified location</li>';
+		echo '<li>Insert a contact form shortcode (auto-detected from the contact page, or add "Form Shortcode:" in the document)</li>';
+		echo '<li>Add structured data (BlogPosting, FAQPage, etc.) via the Schema tab</li>';
+		echo '</ul>';
+		echo '<p style="margin-bottom:4px;"><strong>Format requirements for full automation:</strong></p>';
+		echo '<ul style="list-style:disc;margin:0 0 8px 22px;">';
+		echo '<li>Add a <code>Button Text:</code> line under "Suggested Call to Action Button" so the plugin knows the button label</li>';
+		echo '<li>Use text for placement (e.g. "End of post", "After heading about lab testing", "After paragraph 2") instead of a screenshot</li>';
+		echo '<li>Add a <code>Form Shortcode: [your-shortcode]</code> line under "Suggested Contact Us Form" if the contact page does not use a standard shortcode-based form plugin</li>';
+		echo '<li>For posts not yet published: upload the content document alongside the suggestion document</li>';
+		echo '</ul>';
+		echo '<p style="margin-bottom:4px;"><strong>What is not automated:</strong></p>';
+		echo '<ul style="list-style:disc;margin:0 0 8px 22px;">';
+		echo '<li>Read More links (informational only)</li>';
+		echo '<li>Featured Image suggestion when marked "Already Given!" or "Check after publishing."</li>';
+		echo '<li>Insertions into posts built with Divi, WPBakery, Beaver Builder, Bricks, or Oxygen (button, form, image -- must be added manually in the builder)</li>';
+		echo '<li>Elementor Pro / theme-native forms (not shortcode-based)</li>';
+		echo '</ul>';
+		echo '<p style="margin-bottom:0;"><a href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_sample_blog_docx' ), 'seobulkkit_sample' ) ) . '" class="button button-secondary">Download sample suggestion document</a></p>';
 
 	} else {
 		echo '<h2 style="margin-top:0;">SEO Meta &ndash; how it works</h2>';
@@ -11767,3 +11800,2731 @@ JS;
 	</form>
 	<?php
 }
+
+
+// ============================================================
+// BLOG OPTIMIZATION MODULE - PART 1: DOCX READER + PARSER
+// ============================================================
+
+/* ===================== TAB: BLOG OPTIMIZATION ===================== */
+
+define( 'SEOBULKKIT_BLOG_OPTION_KEY',  'seobulkkit_blog_job' );
+define( 'SEOBULKKIT_BLOG_AJAX_ACTION', 'seobulkkit_blog_process_doc' );
+define( 'SEOBULKKIT_BLOG_MAX_DOCS',    30 );
+
+/* ============================================================
+ * BLOG OPTIMIZATION: DOCX READER
+ * Reads a DOCX into ordered blocks. Unlike the Find & Replace
+ * reader it keeps paragraph styles (headings, lists), line breaks,
+ * hyperlinks, and embedded images, because a Blog Optimization
+ * suggestion document mixes all of them.
+ * ============================================================ */
+
+/**
+ * Relationship map of a DOCX: external hyperlinks and embedded media.
+ * Returns array( 'links' => [ rId => url ], 'media' => [ rId => zip entry ] ).
+ */
+function seobulkkit_blog_docx_rels( $path ) {
+	$out = array( 'links' => array(), 'media' => array() );
+	$xml = seobulkkit_docx_read_zip_entry( $path, 'word/_rels/document.xml.rels' );
+	if ( ! is_string( $xml ) || $xml === '' ) {
+		return $out;
+	}
+	if ( ! preg_match_all( '/<Relationship\b([^>]*)>/i', $xml, $m ) ) {
+		return $out;
+	}
+	foreach ( $m[1] as $attrs ) {
+		$id     = preg_match( '/\bId="([^"]*)"/', $attrs, $a ) ? $a[1] : '';
+		$target = preg_match( '/\bTarget="([^"]*)"/', $attrs, $a ) ? html_entity_decode( $a[1], ENT_QUOTES | ENT_XML1, 'UTF-8' ) : '';
+		if ( $id === '' || $target === '' ) {
+			continue;
+		}
+		if ( preg_match( '/\bTargetMode="External"/i', $attrs ) ) {
+			$out['links'][ $id ] = $target;
+			continue;
+		}
+		if ( preg_match( '#(^|/)media/#i', $target ) ) {
+			$target = ltrim( $target, '/' );
+			$target = preg_replace( '#^(\.\./)+#', '', $target );
+			$out['media'][ $id ] = ( strpos( $target, 'word/' ) === 0 ) ? $target : 'word/' . $target;
+		}
+	}
+	return $out;
+}
+
+/** Map of style id => lower-case style name ("heading 1", "list bullet", ...). */
+function seobulkkit_blog_docx_style_map( $path ) {
+	$map = array();
+	$xml = seobulkkit_docx_read_zip_entry( $path, 'word/styles.xml' );
+	if ( ! is_string( $xml ) || $xml === '' ) {
+		return $map;
+	}
+	if ( preg_match_all( '/<w:style\b[^>]*\bw:styleId="([^"]+)"[^>]*>(.*?)<\/w:style>/s', $xml, $m, PREG_SET_ORDER ) ) {
+		foreach ( $m as $s ) {
+			if ( preg_match( '/<w:name\b[^>]*\bw:val="([^"]+)"/', $s[2], $n ) ) {
+				$map[ $s[1] ] = strtolower( $n[1] );
+			}
+		}
+	}
+	return $map;
+}
+
+/** Map of numId => [ ilvl => 'ul'|'ol' ] from word/numbering.xml. */
+function seobulkkit_blog_docx_numbering( $path ) {
+	$out = array();
+	$xml = seobulkkit_docx_read_zip_entry( $path, 'word/numbering.xml' );
+	if ( ! is_string( $xml ) || $xml === '' ) {
+		return $out;
+	}
+	$abstract = array();
+	if ( preg_match_all( '/<w:abstractNum\b[^>]*\bw:abstractNumId="(\d+)"[^>]*>(.*?)<\/w:abstractNum>/s', $xml, $am, PREG_SET_ORDER ) ) {
+		foreach ( $am as $a ) {
+			$abstract[ $a[1] ] = array();
+			if ( preg_match_all( '/<w:lvl\b[^>]*\bw:ilvl="(\d+)"[^>]*>(.*?)<\/w:lvl>/s', $a[2], $lm, PREG_SET_ORDER ) ) {
+				foreach ( $lm as $l ) {
+					$fmt = preg_match( '/<w:numFmt\b[^>]*\bw:val="([^"]+)"/', $l[2], $f ) ? $f[1] : 'bullet';
+					$abstract[ $a[1] ][ (int) $l[1] ] = ( $fmt === 'bullet' || $fmt === 'none' ) ? 'ul' : 'ol';
+				}
+			}
+		}
+	}
+	if ( preg_match_all( '/<w:num\b[^>]*\bw:numId="(\d+)"[^>]*>(.*?)<\/w:num>/s', $xml, $nm, PREG_SET_ORDER ) ) {
+		foreach ( $nm as $n ) {
+			if ( preg_match( '/<w:abstractNumId\b[^>]*\bw:val="(\d+)"/', $n[2], $aid ) && isset( $abstract[ $aid[1] ] ) ) {
+				$out[ $n[1] ] = $abstract[ $aid[1] ];
+			}
+		}
+	}
+	return $out;
+}
+
+/**
+ * Walk the inline children of a paragraph-level node and collect text / image
+ * segments. Handles runs, w:hyperlink, field-code hyperlinks, tracked
+ * insertions, and content controls. Deleted text (w:del) is skipped.
+ */
+function seobulkkit_blog_docx_collect( $node, $rels, $href, &$segs, &$field ) {
+	$w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+	$r = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+
+	foreach ( $node->children( $w ) as $child ) {
+		$name = $child->getName();
+
+		if ( $name === 'r' ) {
+			$bold = false;
+			$ital = false;
+			$kids = $child->children( $w );
+			foreach ( $kids as $k ) {
+				if ( $k->getName() !== 'rPr' ) {
+					continue;
+				}
+				foreach ( $k->children( $w ) as $prop ) {
+					$pn = $prop->getName();
+					if ( $pn !== 'b' && $pn !== 'i' ) {
+						continue;
+					}
+					$pa  = $prop->attributes( $w );
+					$val = isset( $pa['val'] ) ? (string) $pa['val'] : '';
+					$on  = ! in_array( $val, array( 'false', '0', 'off' ), true );
+					if ( $pn === 'b' ) {
+						$bold = $on;
+					} else {
+						$ital = $on;
+					}
+				}
+			}
+			foreach ( $kids as $k ) {
+				$kn   = $k->getName();
+				$link = ( $href !== '' ) ? $href : ( ( $field['stage'] === 2 ) ? $field['href'] : '' );
+				$text = null;
+				if ( $kn === 't' ) {
+					$text = (string) $k;
+				} elseif ( $kn === 'tab' ) {
+					$text = ' ';
+				} elseif ( $kn === 'br' || $kn === 'cr' ) {
+					$ka   = $k->attributes( $w );
+					$type = isset( $ka['type'] ) ? (string) $ka['type'] : '';
+					$text = ( $type === 'page' || $type === 'column' ) ? '' : "\n";
+				} elseif ( $kn === 'noBreakHyphen' ) {
+					$text = '-';
+				} elseif ( $kn === 'fldChar' ) {
+					$ka   = $k->attributes( $w );
+					$type = isset( $ka['fldCharType'] ) ? (string) $ka['fldCharType'] : '';
+					if ( $type === 'begin' ) {
+						$field = array( 'stage' => 1, 'instr' => '', 'href' => '' );
+					} elseif ( $type === 'separate' ) {
+						$field['stage'] = 2;
+						$field['href']  = preg_match( '/HYPERLINK\s+"([^"]+)"/i', $field['instr'], $hm ) ? $hm[1] : '';
+					} elseif ( $type === 'end' ) {
+						$field = array( 'stage' => 0, 'instr' => '', 'href' => '' );
+					}
+				} elseif ( $kn === 'instrText' ) {
+					if ( $field['stage'] === 1 ) {
+						$field['instr'] .= (string) $k;
+					}
+				} elseif ( $kn === 'drawing' || $kn === 'pict' || $kn === 'object' ) {
+					$raw = (string) $k->asXML();
+					if ( preg_match_all( '/\br:(?:embed|id)="([^"]+)"/', $raw, $im ) ) {
+						foreach ( $im[1] as $rid ) {
+							if ( isset( $rels['media'][ $rid ] ) ) {
+								$segs[] = array( 't' => '', 'b' => false, 'i' => false, 'href' => '', 'img' => $rels['media'][ $rid ] );
+							}
+						}
+					}
+				}
+				if ( $text !== null && $text !== '' && $field['stage'] !== 1 ) {
+					$segs[] = array( 't' => $text, 'b' => $bold, 'i' => $ital, 'href' => $link, 'img' => '' );
+				}
+			}
+		} elseif ( $name === 'hyperlink' ) {
+			$ra  = $child->attributes( $r );
+			$rid = isset( $ra['id'] ) ? (string) $ra['id'] : '';
+			$url = ( $rid !== '' && isset( $rels['links'][ $rid ] ) ) ? $rels['links'][ $rid ] : '';
+			seobulkkit_blog_docx_collect( $child, $rels, ( $url !== '' ) ? $url : $href, $segs, $field );
+		} elseif ( $name === 'fldSimple' ) {
+			$fa    = $child->attributes( $w );
+			$instr = isset( $fa['instr'] ) ? (string) $fa['instr'] : '';
+			$url   = preg_match( '/HYPERLINK\s+"([^"]+)"/i', $instr, $hm ) ? $hm[1] : '';
+			seobulkkit_blog_docx_collect( $child, $rels, ( $url !== '' ) ? $url : $href, $segs, $field );
+		} elseif ( in_array( $name, array( 'ins', 'smartTag', 'sdt', 'sdtContent', 'customXml', 'moveTo' ), true ) ) {
+			seobulkkit_blog_docx_collect( $child, $rels, $href, $segs, $field );
+		}
+	}
+}
+
+/** HTML-escape text for use inside post content (quotes left literal). */
+function seobulkkit_blog_esc_text( $t ) {
+	return htmlspecialchars( (string) $t, ENT_NOQUOTES, 'UTF-8' );
+}
+
+/**
+ * Render one visual line (a list of segments) to:
+ *   text   - plain text
+ *   html   - text with <a> links only (bold/italic ignored)
+ *   rich   - text with <a>, <strong>, <em>
+ *   images - embedded image zip entries on this line
+ */
+function seobulkkit_blog_render_line( $segs ) {
+	$images = array();
+	$merged = array();
+	foreach ( $segs as $s ) {
+		if ( $s['img'] !== '' ) {
+			$images[] = $s['img'];
+			continue;
+		}
+		$n = count( $merged );
+		if ( $n > 0 && $merged[ $n - 1 ]['b'] === $s['b'] && $merged[ $n - 1 ]['i'] === $s['i'] && $merged[ $n - 1 ]['href'] === $s['href'] ) {
+			$merged[ $n - 1 ]['t'] .= $s['t'];
+		} else {
+			$merged[] = $s;
+		}
+	}
+
+	$text  = '';
+	$html  = '';
+	$rich  = '';
+	$count = count( $merged );
+	for ( $i = 0; $i < $count; $i++ ) {
+		$href       = $merged[ $i ]['href'];
+		$group_text = '';
+		$group_rich = '';
+		for ( $j = $i; $j < $count && $merged[ $j ]['href'] === $href; $j++ ) {
+			$piece       = seobulkkit_blog_esc_text( $merged[ $j ]['t'] );
+			$group_text .= $piece;
+			$text       .= $merged[ $j ]['t'];
+			if ( trim( $merged[ $j ]['t'] ) !== '' ) {
+				if ( $merged[ $j ]['i'] ) {
+					$piece = '<em>' . $piece . '</em>';
+				}
+				if ( $merged[ $j ]['b'] ) {
+					$piece = '<strong>' . $piece . '</strong>';
+				}
+			}
+			$group_rich .= $piece;
+		}
+		$i = $j - 1;
+		if ( $href !== '' && trim( $group_text ) !== '' ) {
+			$open  = '<a href="' . esc_url( $href ) . '">';
+			$html .= $open . $group_text . '</a>';
+			$rich .= $open . $group_rich . '</a>';
+		} else {
+			$html .= $group_text;
+			$rich .= $group_rich;
+		}
+	}
+	// Collapse back-to-back identical inline tags ("</strong><strong>").
+	$rich = str_replace( array( '</strong><strong>', '</em><em>' ), '', $rich );
+
+	return array( 'text' => $text, 'html' => $html, 'rich' => $rich, 'images' => $images );
+}
+
+/** Split a paragraph's segments into visual lines at soft line breaks. */
+function seobulkkit_blog_segs_to_lines( $segs ) {
+	$lines = array( array() );
+	foreach ( $segs as $s ) {
+		if ( $s['img'] !== '' ) {
+			$lines[ count( $lines ) - 1 ][] = $s;
+			continue;
+		}
+		$parts = explode( "\n", $s['t'] );
+		foreach ( $parts as $pi => $part ) {
+			if ( $pi > 0 ) {
+				$lines[] = array();
+			}
+			if ( $part !== '' ) {
+				$c      = $s;
+				$c['t'] = $part;
+				$lines[ count( $lines ) - 1 ][] = $c;
+			}
+		}
+	}
+	$out = array();
+	foreach ( $lines as $ls ) {
+		$out[] = seobulkkit_blog_render_line( $ls );
+	}
+	return $out;
+}
+
+function seobulkkit_blog_docx_paragraph( $p, $ctx ) {
+	$w     = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+	$style = '';
+	$list  = '';
+
+	foreach ( $p->children( $w ) as $k ) {
+		if ( $k->getName() !== 'pPr' ) {
+			continue;
+		}
+		$sid     = '';
+		$outline = -1;
+		$num_id  = '';
+		$ilvl    = 0;
+		foreach ( $k->children( $w ) as $pp ) {
+			$pn = $pp->getName();
+			$pa = $pp->attributes( $w );
+			if ( $pn === 'pStyle' ) {
+				$sid = isset( $pa['val'] ) ? (string) $pa['val'] : '';
+			} elseif ( $pn === 'outlineLvl' ) {
+				$outline = isset( $pa['val'] ) ? (int) $pa['val'] : -1;
+			} elseif ( $pn === 'numPr' ) {
+				foreach ( $pp->children( $w ) as $np ) {
+					$na = $np->attributes( $w );
+					if ( $np->getName() === 'numId' ) {
+						$num_id = isset( $na['val'] ) ? (string) $na['val'] : '';
+					} elseif ( $np->getName() === 'ilvl' ) {
+						$ilvl = isset( $na['val'] ) ? (int) $na['val'] : 0;
+					}
+				}
+			}
+		}
+		$sname = ( $sid !== '' && isset( $ctx['styles'][ $sid ] ) ) ? $ctx['styles'][ $sid ] : strtolower( $sid );
+		if ( preg_match( '/^heading\s*([1-6])$/', $sname, $hm ) || preg_match( '/^heading\s*([1-6])$/i', $sid, $hm ) ) {
+			$style = 'h' . $hm[1];
+		} elseif ( $sname === 'title' ) {
+			$style = 'h1';
+		} elseif ( $outline >= 0 && $outline <= 5 ) {
+			$style = 'h' . ( $outline + 1 );
+		}
+		if ( $style === '' ) {
+			if ( $num_id !== '' && $num_id !== '0' ) {
+				$list = ( isset( $ctx['num'][ $num_id ][ $ilvl ] ) ) ? $ctx['num'][ $num_id ][ $ilvl ] : 'ul';
+			} elseif ( strpos( $sname, 'list bullet' ) !== false ) {
+				$list = 'ul';
+			} elseif ( strpos( $sname, 'list number' ) !== false ) {
+				$list = 'ol';
+			}
+		}
+	}
+
+	$segs  = array();
+	$field = array( 'stage' => 0, 'instr' => '', 'href' => '' );
+	seobulkkit_blog_docx_collect( $p, $ctx['rels'], '', $segs, $field );
+
+	return array(
+		'type'  => 'p',
+		'style' => $style,
+		'list'  => $list,
+		'lines' => seobulkkit_blog_segs_to_lines( $segs ),
+	);
+}
+
+function seobulkkit_blog_docx_walk( $container, $ctx, &$blocks ) {
+	$w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+	foreach ( $container->children( $w ) as $el ) {
+		$n = $el->getName();
+		if ( $n === 'p' ) {
+			$blocks[] = seobulkkit_blog_docx_paragraph( $el, $ctx );
+		} elseif ( $n === 'tbl' ) {
+			$rows = array();
+			foreach ( $el->children( $w ) as $tr ) {
+				if ( $tr->getName() !== 'tr' ) {
+					continue;
+				}
+				$row = array();
+				foreach ( $tr->children( $w ) as $tc ) {
+					if ( $tc->getName() !== 'tc' ) {
+						continue;
+					}
+					$cell = array();
+					seobulkkit_blog_docx_walk( $tc, $ctx, $cell );
+					$row[] = $cell;
+				}
+				if ( ! empty( $row ) ) {
+					$rows[] = $row;
+				}
+			}
+			$blocks[] = array( 'type' => 'table', 'rows' => $rows );
+		} elseif ( in_array( $n, array( 'sdt', 'sdtContent', 'ins', 'customXml', 'smartTag' ), true ) ) {
+			seobulkkit_blog_docx_walk( $el, $ctx, $blocks );
+		}
+	}
+}
+
+/**
+ * Read a DOCX into an ordered list of blocks:
+ *   array( 'type' => 'p', 'style' => ''|'h1'..'h6', 'list' => ''|'ul'|'ol', 'lines' => [...] )
+ *   array( 'type' => 'table', 'rows' => [ [ cell-blocks, ... ], ... ] )
+ */
+function seobulkkit_blog_docx_blocks( $path ) {
+	$xml = seobulkkit_docx_read_zip_entry( $path, 'word/document.xml' );
+	if ( ! is_string( $xml ) || $xml === '' ) {
+		return new WP_Error( 'no_doc', 'Could not open the DOCX file. Please re-save it as .docx from Word or Google Docs and try again.' );
+	}
+	$xml = preg_replace( '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $xml );
+	$doc = seobulkkit_docx_load_xml( $xml );
+	if ( ! $doc ) {
+		return new WP_Error( 'bad_xml', 'Could not read the DOCX. This tool needs the PHP DOM or SimpleXML extension on the server.' );
+	}
+	$w    = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+	$body = null;
+	foreach ( $doc->children( $w ) as $c ) {
+		if ( $c->getName() === 'body' ) {
+			$body = $c;
+			break;
+		}
+	}
+	if ( ! $body ) {
+		return new WP_Error( 'bad_xml', 'The DOCX has no readable document body.' );
+	}
+	$ctx = array(
+		'rels'   => seobulkkit_blog_docx_rels( $path ),
+		'styles' => seobulkkit_blog_docx_style_map( $path ),
+		'num'    => seobulkkit_blog_docx_numbering( $path ),
+	);
+	$blocks = array();
+	try {
+		seobulkkit_blog_docx_walk( $body, $ctx, $blocks );
+	} catch ( \Throwable $e ) {
+		return new WP_Error( 'bad_xml', 'The DOCX could not be parsed.' );
+	}
+	return $blocks;
+}
+
+/** Flatten blocks (including table cells) to a plain list of lines. */
+function seobulkkit_blog_flatten_lines( $blocks ) {
+	$out = array();
+	foreach ( $blocks as $b ) {
+		if ( $b['type'] === 'table' ) {
+			foreach ( $b['rows'] as $row ) {
+				foreach ( $row as $cell ) {
+					foreach ( seobulkkit_blog_flatten_lines( $cell ) as $ln ) {
+						$out[] = $ln;
+					}
+				}
+			}
+			continue;
+		}
+		foreach ( $b['lines'] as $ln ) {
+			$out[] = $ln;
+		}
+	}
+	return $out;
+}
+
+/* ============================================================
+ * BLOG OPTIMIZATION: SMALL TEXT HELPERS
+ * ============================================================ */
+
+/** Lower-case, tag-free, entity-decoded text with quotes/dashes/spaces unified, for comparisons. */
+function seobulkkit_blog_norm_text( $s ) {
+	$s = html_entity_decode( wp_strip_all_tags( (string) $s ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+	$s = str_replace(
+		array( "\xC2\xA0", "\xE2\x80\x98", "\xE2\x80\x99", "\xE2\x80\x9C", "\xE2\x80\x9D", "\xE2\x80\x93", "\xE2\x80\x94", "\xE2\x80\x91", "\xE2\x80\x8B" ),
+		array( ' ', "'", "'", '"', '"', '-', '-', '-', '' ),
+		$s
+	);
+	$s = trim( preg_replace( '/\s+/', ' ', $s ) );
+	return function_exists( 'mb_strtolower' ) ? mb_strtolower( $s, 'UTF-8' ) : strtolower( $s );
+}
+
+/** First http(s) URL found in a string, with trailing sentence punctuation removed. */
+function seobulkkit_blog_first_url( $s ) {
+	if ( preg_match( '~https?://[^\s<>"\']+~i', (string) $s, $m ) ) {
+		return rtrim( $m[0], '.,;:!?)' );
+	}
+	return '';
+}
+
+/**
+ * True when a value is a status note rather than real content, e.g.
+ * "Missing!", "Already!", "No Changes Require!", "Not published yet",
+ * "Check after publishing." - these mean "nothing to apply here".
+ */
+function seobulkkit_blog_is_noop( $v ) {
+	$v = seobulkkit_blog_norm_text( $v );
+	$v = trim( $v, " \t\n\r.!-:" );
+	if ( $v === '' ) {
+		return true;
+	}
+	return (bool) preg_match( '/^(?:missing|already(?: given| added| present| exists?| there| done| optimi[sz]ed)?|no changes? (?:require|required|needed|need)|not published(?: yet)?|check after publish(?:ing)?|n\/?a|none|nil|same(?: as existing)?|ok|okay|good|fine|not required|not needed|not applicable|no change)$/', $v );
+}
+
+/**
+ * Match a "Label: value" / "Label - value" / "Label-" line. $label_rx is a
+ * regex alternation of accepted label spellings. The separator is required
+ * so a label word at the start of an ordinary sentence is never misread.
+ */
+function seobulkkit_blog_label( $text, $label_rx, &$value ) {
+	if ( preg_match( '/^\s*(?:' . $label_rx . ')\s*(?:[:\x{2013}\x{2014}-]+\s*|$)(.*)$/isu', $text, $m ) ) {
+		$value = trim( $m[1] );
+		return true;
+	}
+	return false;
+}
+
+/* ============================================================
+ * BLOG OPTIMIZATION: SUGGESTION DOCUMENT PARSER
+ * ============================================================ */
+
+function seobulkkit_blog_empty_plan() {
+	return array(
+		'url'           => '',
+		'category'      => '',
+		'tags_raw'      => '',
+		'tags'          => array(),
+		'read_more'     => '',
+		'meta_title'    => '',
+		'meta_desc'     => '',
+		'h1'            => '',
+		'h1_existing'   => '',
+		'has_h1_line'   => false,
+		'cta'           => array( 'url' => '', 'text' => '', 'location' => '' ),
+		'form'          => array( 'url' => '', 'shortcode' => '', 'location' => '' ),
+		'links'         => array(),
+		'new_image'     => array( 'url' => '', 'note' => '', 'file' => '', 'alt' => '', 'title' => '', 'btn_text' => '', 'btn_url' => '', 'location' => '' ),
+		'featured_note' => '',
+		'faq_note'      => '',
+		'image_alts'    => array(),
+		'schemas'       => array(),
+	);
+}
+
+/**
+ * Turn the lines of a Blog Optimization Suggestions document into a plan.
+ * Screenshots are ignored: only text, hyperlinks, and the images that the
+ * document explicitly offers as assets ("Image URL: Provided by team",
+ * "Image: from the content document") are used.
+ */
+function seobulkkit_blog_parse_suggestions( $blocks ) {
+	$plan        = seobulkkit_blog_empty_plan();
+	$lines       = seobulkkit_blog_flatten_lines( $blocks );
+	$section     = '';
+	$sub         = 'new';
+	$alt_idx     = -1;
+	$link_idx    = -1;
+	$pending     = null;
+	$expect      = '';
+	$schema_mode = '';
+	$buf         = array();
+	$val         = '';
+	$t           = '';
+
+	$set = function ( $path, $value, $append = false ) use ( &$plan ) {
+		$ref = &$plan;
+		foreach ( $path as $k ) {
+			$ref = &$ref[ $k ];
+		}
+		$ref = ( $append && $ref !== '' ) ? $ref . ' ' . $value : $value;
+	};
+	$flush_schema = function () use ( &$plan, &$buf ) {
+		$joined = implode( "\n", $buf );
+		foreach ( preg_split( '~</script\s*>~i', $joined ) as $piece ) {
+			$json = trim( preg_replace( '~<script\b[^>]*>~i', '', $piece ) );
+			if ( $json !== '' && strpos( $json, '{' ) !== false ) {
+				$plan['schemas'][] = $json;
+			}
+		}
+		$buf = array();
+	};
+	$is = function ( $rx ) use ( &$t, &$val ) {
+		return seobulkkit_blog_label( $t, $rx, $val );
+	};
+	$field = function ( $path, $kind = 'text' ) use ( &$val, &$pending, $set ) {
+		if ( $kind === 'url' ) {
+			$u = seobulkkit_blog_first_url( $val );
+			if ( $u !== '' ) {
+				$set( $path, $u );
+				return;
+			}
+		} elseif ( $val !== '' ) {
+			$set( $path, $val );
+			return;
+		}
+		$pending = array( 'path' => $path, 'kind' => $kind, 'append' => false );
+	};
+
+	foreach ( $lines as $ln ) {
+		$raw = str_replace( "\xC2\xA0", ' ', $ln['text'] );
+		$t   = trim( $raw );
+
+		// --- JSON-LD capture (between Start/End markers or <script> tags) ---
+		if ( $schema_mode === 'marker' ) {
+			if ( preg_match( '/^end\W*$/i', $t ) ) {
+				$flush_schema();
+				$schema_mode = '';
+			} else {
+				$buf[] = $raw;
+			}
+			continue;
+		}
+		if ( $schema_mode === 'script' ) {
+			$buf[] = $raw;
+			if ( stripos( $t, '</script' ) !== false ) {
+				$flush_schema();
+				$schema_mode = '';
+			}
+			continue;
+		}
+		if ( preg_match( '/^start\W*$/i', $t ) ) {
+			$schema_mode = 'marker';
+			$buf         = array();
+			$pending     = null;
+			$expect      = '';
+			continue;
+		}
+		if ( stripos( $t, '<script' ) !== false && stripos( $t, 'ld+json' ) !== false ) {
+			$buf     = array( $raw );
+			$pending = null;
+			$expect  = '';
+			if ( stripos( $t, '</script' ) !== false ) {
+				$flush_schema();
+			} else {
+				$schema_mode = 'script';
+			}
+			continue;
+		}
+
+		// --- Embedded images: only kept when the document offered one as an asset ---
+		if ( ! empty( $ln['images'] ) ) {
+			if ( $expect === 'new' && $plan['new_image']['file'] === '' ) {
+				$plan['new_image']['file'] = $ln['images'][0];
+			} elseif ( strpos( $expect, 'alt:' ) === 0 ) {
+				$ai = (int) substr( $expect, 4 );
+				if ( isset( $plan['image_alts'][ $ai ] ) && $plan['image_alts'][ $ai ]['file'] === '' ) {
+					$plan['image_alts'][ $ai ]['file'] = $ln['images'][0];
+				}
+			}
+		}
+		if ( $t === '' ) {
+			continue;
+		}
+		if ( preg_match( '/^[\*\-_=~#]{5,}$/', $t ) ) {
+			$pending = null;
+			$expect  = '';
+			continue;
+		}
+
+		// Any recognised label ends a pending value; a non-label line continues it.
+		$prev_pending = $pending;
+		$prev_expect  = $expect;
+		$pending      = null;
+		$expect       = '';
+		$img_path     = ( $sub === 'alt' && $alt_idx >= 0 ) ? array( 'image_alts', $alt_idx ) : array( 'new_image' );
+
+		if ( $is( 'Blog URL|Blog Post URL|Post URL|Page URL' ) ) {
+			$field( array( 'url' ), 'url' );
+		} elseif ( $is( 'Additional Suggestions?' ) ) {
+			$section = 'additional';
+		} elseif ( $is( 'Existing Categor(?:y|ies)' ) ) {
+			$section = 'additional';
+		} elseif ( $is( 'Suggested Categor(?:y|ies)' ) ) {
+			$field( array( 'category' ) );
+		} elseif ( $is( 'Category' ) ) {
+			$section = 'additional';
+		} elseif ( $is( 'Tag Suggestions?(?:\s*\([^)]*\))?|Suggested Tags?' ) ) {
+			$field( array( 'tags_raw' ) );
+		} elseif ( $is( 'Read More Suggestions?' ) ) {
+			$field( array( 'read_more' ) );
+		} elseif ( $is( 'Meta Suggestions?' ) ) {
+			$section = 'meta';
+		} elseif ( $is( 'Existing (?:Meta )?Title' ) ) {
+			$section = 'meta';
+		} elseif ( $is( 'Suggested (?:Meta )?Title' ) ) {
+			$field( array( 'meta_title' ) );
+		} elseif ( $is( 'Existing (?:Meta )?Description' ) ) {
+			$section = 'meta';
+		} elseif ( $is( 'Suggested (?:Meta )?Description' ) ) {
+			$field( array( 'meta_desc' ) );
+		} elseif ( $is( 'Heading Tags?' ) ) {
+			$section = 'meta';
+		} elseif ( $is( 'H1 Existing|Existing H1' ) ) {
+			$field( array( 'h1_existing' ) );
+		} elseif ( $is( 'Suggested H1|H1 Suggested' ) ) {
+			$plan['has_h1_line'] = true;
+			$field( array( 'h1' ) );
+		} elseif ( $is( 'Suggested Call to Action Button|Call to Action Button Suggestions?|Suggested CTA(?: Button)?' ) ) {
+			$section = 'cta';
+		} elseif ( $is( 'Suggested Contact(?: Us)? Form|Contact(?: Us)? Form Suggestions?' ) ) {
+			$section = 'form';
+		} elseif ( $is( 'Internal Linking Suggestions?|Interlinking Suggestions?|Internal Link Suggestions?' ) ) {
+			$section = 'links';
+		} elseif ( $is( 'Image Optimization Suggestions?' ) ) {
+			$section = 'images';
+			$sub     = 'new';
+		} elseif ( $is( 'Structured Data|FAQ\W{0,3}s? Schema|(?:Article|Blog ?Posting|Blog) Schema|Schema(?: Markup)?' ) ) {
+			$section = 'schema';
+			// When the line carries a plain-text note (not JSON), store it as faq_note.
+			if ( $val !== '' && strpos( $val, '{' ) === false ) {
+				$plan['faq_note'] = $val;
+			}
+		} elseif ( $is( 'Screenshots?' ) ) {
+			$section = $section; // screenshots carry no machine-readable instruction.
+		} elseif ( $section === 'cta' && $is( 'Reference URL|Button URL|Button Link|CTA URL|CTA Link' ) ) {
+			$field( array( 'cta', 'url' ), 'url' );
+		} elseif ( $section === 'cta' && $is( '(?:Call to Action |CTA )?Button Text|CTA Text' ) ) {
+			$field( array( 'cta', 'text' ) );
+		} elseif ( $section === 'cta' && $is( '(?:Call to Action |CTA )?(?:Button )?(?:Location|Placement)(?: Suggestion)?' ) ) {
+			$field( array( 'cta', 'location' ) );
+		} elseif ( $section === 'form' && $is( '(?:Form )?Shortcode' ) ) {
+			$field( array( 'form', 'shortcode' ) );
+		} elseif ( $section === 'form' && $is( 'Contact(?: Us)?(?: Form)? Placement(?: Suggestion)?|(?:Form )?(?:Placement|Location)(?: Suggestion)?' ) ) {
+			$field( array( 'form', 'location' ) );
+		} elseif ( $section === 'form' && $is( 'URL|Contact(?: Us)?(?: Page)? URL|Form URL' ) ) {
+			$field( array( 'form', 'url' ), 'url' );
+		} elseif ( $section === 'links' && $is( 'Find(?: With)?' ) ) {
+			$link_idx++;
+			$plan['links'][ $link_idx ] = array( 'find' => $val, 'replace' => '' );
+			$pending = array( 'path' => array( 'links', $link_idx, 'find' ), 'kind' => 'text', 'append' => true );
+		} elseif ( $section === 'links' && $link_idx >= 0 && $is( 'Replace(?: With)?' ) ) {
+			$plan['links'][ $link_idx ]['replace'] = trim( preg_replace( '/^\s*Replace(?:\s+With)?\s*[:\x{2013}\x{2014}-]+\s*/iu', '', $ln['html'] ) );
+			$pending = array( 'path' => array( 'links', $link_idx, 'replace' ), 'kind' => 'html', 'append' => true );
+		} elseif ( $section === 'images' && $is( 'Featured Image Suggestions?' ) ) {
+			$plan['featured_note'] = $val;
+		} elseif ( $section === 'images' && $is( 'Featured Image' ) ) {
+			$alt_idx++;
+			$plan['image_alts'][ $alt_idx ] = array( 'kind' => 'featured', 'n' => 0, 'url' => '', 'note' => '', 'file' => '', 'alt' => '', 'from_doc' => false );
+			$sub = 'alt';
+		} elseif ( $section === 'images' && preg_match( '/^Content Image\s*#?\s*(\d*)\s*[:\x{2013}\x{2014}-]*\s*$/iu', $t, $cm ) ) {
+			$alt_idx++;
+			$plan['image_alts'][ $alt_idx ] = array( 'kind' => 'content', 'n' => ( $cm[1] !== '' ) ? (int) $cm[1] : 0, 'url' => '', 'note' => '', 'file' => '', 'alt' => '', 'from_doc' => false );
+			$sub = 'alt';
+		} elseif ( $section === 'images' && $is( 'Image URL' ) ) {
+			$u = ( preg_match( '~^https?://~i', $val ) ) ? seobulkkit_blog_first_url( $val ) : '';
+			if ( $u !== '' ) {
+				$set( array_merge( $img_path, array( 'url' ) ), $u );
+			} else {
+				if ( $val !== '' ) {
+					$set( array_merge( $img_path, array( 'note' ) ), $val );
+				} else {
+					$pending = array( 'path' => $img_path, 'kind' => 'imgurl', 'append' => false );
+				}
+				$expect = ( $sub === 'alt' && $alt_idx >= 0 ) ? 'alt:' . $alt_idx : 'new';
+			}
+		} elseif ( $section === 'images' && $sub === 'alt' && $alt_idx >= 0 && $is( 'Image' ) ) {
+			$plan['image_alts'][ $alt_idx ]['from_doc'] = true;
+			$plan['image_alts'][ $alt_idx ]['note']     = $val;
+			$expect = 'alt:' . $alt_idx;
+		} elseif ( $section === 'images' && $is( 'Existing (?:Image )?Alt(?: Text)?' ) ) {
+			$section = 'images';
+		} elseif ( $section === 'images' && $is( 'Suggested (?:Image )?Alt(?: Text)?' ) ) {
+			$field( array_merge( $img_path, array( 'alt' ) ) );
+		} elseif ( $section === 'images' && $is( 'Suggested (?:Image )?Title(?: Attribute)?|Title Attribute' ) ) {
+			$field( array( 'new_image', 'title' ) );
+		} elseif ( $section === 'images' && $is( 'Clickable Button' ) ) {
+			if ( preg_match( '/[\x{201C}"]([^\x{201D}"]{2,80})[\x{201D}"]/u', $val, $q ) || preg_match( '/\x{2018}([^\x{2019}]{2,80})\x{2019}/u', $val, $q ) ) {
+				$plan['new_image']['btn_text'] = trim( $q[1] );
+			}
+			$u = seobulkkit_blog_first_url( $val );
+			if ( $u !== '' ) {
+				$plan['new_image']['btn_url'] = $u;
+			}
+		} elseif ( $section === 'images' && $is( 'Button Text' ) ) {
+			$field( array( 'new_image', 'btn_text' ) );
+		} elseif ( $section === 'images' && $is( 'Link|Button Link|Button URL' ) ) {
+			$field( array( 'new_image', 'btn_url' ), 'url' );
+		} elseif ( $section === 'images' && $is( '(?:Image )?Placement(?: Suggestion)?|Image Location' ) ) {
+			$field( array( 'new_image', 'location' ) );
+		} else {
+			// Not a label: continue whichever value is still open.
+			$pending = $prev_pending;
+			$expect  = $prev_expect;
+			if ( $pending ) {
+				$kind = $pending['kind'];
+				if ( $kind === 'url' ) {
+					$u = seobulkkit_blog_first_url( $t );
+					if ( $u !== '' ) {
+						$set( $pending['path'], $u );
+						$pending = null;
+					}
+				} elseif ( $kind === 'imgurl' ) {
+					if ( preg_match( '~^https?://~i', $t ) ) {
+						$set( array_merge( $pending['path'], array( 'url' ) ), seobulkkit_blog_first_url( $t ) );
+						$expect = '';
+					} else {
+						$set( array_merge( $pending['path'], array( 'note' ) ), $t );
+					}
+					$pending = null;
+				} elseif ( $kind === 'html' ) {
+					$set( $pending['path'], trim( $ln['html'] ), true );
+				} else {
+					$set( $pending['path'], $t, $pending['append'] );
+					if ( ! $pending['append'] ) {
+						$pending = null;
+					}
+				}
+			}
+		}
+	}
+	if ( $schema_mode !== '' ) {
+		$flush_schema();
+	}
+
+	// --- Clean up ---
+	foreach ( array( 'category', 'meta_title', 'meta_desc', 'h1', 'h1_existing' ) as $k ) {
+		if ( seobulkkit_blog_is_noop( $plan[ $k ] ) ) {
+			$plan[ $k ] = '';
+		}
+	}
+	if ( ! seobulkkit_blog_is_noop( $plan['tags_raw'] ) ) {
+		foreach ( preg_split( '/\s*[,;]\s*/', $plan['tags_raw'] ) as $tag ) {
+			$tag = trim( $tag, " \t." );
+			if ( $tag !== '' ) {
+				$plan['tags'][] = $tag;
+			}
+		}
+	}
+	$links = array();
+	foreach ( $plan['links'] as $l ) {
+		$l['find']    = trim( $l['find'] );
+		$l['replace'] = trim( $l['replace'] );
+		if ( $l['find'] !== '' && $l['replace'] !== '' ) {
+			$links[] = $l;
+		}
+	}
+	$plan['links'] = $links;
+
+	$alts      = array();
+	$content_n = 0;
+	foreach ( $plan['image_alts'] as $a ) {
+		if ( $a['kind'] === 'content' ) {
+			$content_n++;
+			if ( $a['n'] < 1 ) {
+				$a['n'] = $content_n;
+			}
+		}
+		if ( seobulkkit_blog_is_noop( $a['alt'] ) ) {
+			continue;
+		}
+		$alts[] = $a;
+	}
+	$plan['image_alts'] = $alts;
+
+	foreach ( array( 'location' ) as $k ) {
+		foreach ( array( 'cta', 'form', 'new_image' ) as $grp ) {
+			$plan[ $grp ][ $k ] = trim( $plan[ $grp ][ $k ] );
+		}
+	}
+	if ( seobulkkit_blog_is_noop( $plan['new_image']['alt'] ) ) {
+		$plan['new_image']['alt'] = '';
+	}
+	if ( seobulkkit_blog_is_noop( $plan['new_image']['title'] ) ) {
+		$plan['new_image']['title'] = '';
+	}
+	if ( preg_match( '/(\[[a-z0-9_-]+[^\]]*\])/i', $plan['form']['shortcode'], $sm ) ) {
+		$plan['form']['shortcode'] = $sm[1];
+	} else {
+		$plan['form']['shortcode'] = '';
+	}
+
+	return $plan;
+}
+
+
+// ============================================================
+// BLOG OPTIMIZATION MODULE - PART 2: HELPERS + RUNNER
+// ============================================================
+
+/* ============================================================
+ * BLOG OPTIMIZATION: MATCHING, PLACEMENT, BUILDERS, RUNNER
+ * ============================================================ */
+
+define( 'SEOBULKKIT_BLOG_SRC_URL_META', '_seobulkkit_blog_src_url' );
+
+/** Build a tolerant regex from plain text; returns false when empty. */
+function seobulkkit_blog_tolerant_rx( $text ) {
+	$t = html_entity_decode( wp_strip_all_tags( (string) $text ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+	$t = str_replace(
+		array( "\xC2\xA0", "\xE2\x80\x98", "\xE2\x80\x99", "\xE2\x80\x9C", "\xE2\x80\x9D", "\xE2\x80\x93", "\xE2\x80\x94", "\xE2\x80\x91", "\xE2\x80\x8B" ),
+		array( ' ', "'", "'", '"', '"', '-', '-', '-', '' ),
+		$t
+	);
+	$t = trim( preg_replace( '/\s+/', ' ', $t ) );
+	if ( $t === '' ) {
+		return false;
+	}
+	$words = preg_split( '/\s+/', $t, -1, PREG_SPLIT_NO_EMPTY );
+	$parts = array();
+	foreach ( $words as $w ) {
+		$chars = preg_split( '//u', $w, -1, PREG_SPLIT_NO_EMPTY );
+		$p     = '';
+		foreach ( $chars as $c ) {
+			if ( $c === '"' || $c === "'" ) {
+				$p .= '(?:\'|"|\xe2\x80\x98|\xe2\x80\x99|\xe2\x80\x9c|\xe2\x80\x9d)';
+			} elseif ( $c === '-' ) {
+				$p .= '(?:-|\xe2\x80\x93|\xe2\x80\x94)';
+			} else {
+				$p .= preg_quote( $c, '/' );
+			}
+		}
+		$parts[] = $p;
+	}
+	$it  = '</?(?:strong|b|em|i|span|mark)[^>]{0,100}>';
+	$gap = '(?:(?:' . $it . '|\xe2\x80\x8b)*)';
+	return implode( $gap . '\s+' . $gap, $parts );
+}
+
+/** Extract href + anchor plain text from replace HTML (which contains one <a> tag). */
+function seobulkkit_blog_link_extract( $html ) {
+	if ( ! preg_match( '/<a\b[^>]*\bhref=["\']([^"\']{4,})["\'][^>]*>(.*?)<\/a>/is', $html, $m ) ) {
+		return false;
+	}
+	return array(
+		'href'   => html_entity_decode( $m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
+		'anchor' => wp_strip_all_tags( $m[2] ),
+	);
+}
+
+/**
+ * Find a sentence in $content (tolerant match) and wrap the anchor phrase in <a>.
+ * Returns 'applied'|'already'|'not_found'|'anchor_missing'.
+ */
+function seobulkkit_blog_apply_link( &$content, $find_text, $anchor_text, $href, $dry ) {
+	$rx = seobulkkit_blog_tolerant_rx( $find_text );
+	if ( ! $rx ) {
+		return 'not_found';
+	}
+	if ( ! preg_match( '/' . $rx . '/ui', $content, $sm, PREG_OFFSET_CAPTURE ) ) {
+		return 'not_found';
+	}
+	$matched = $sm[0][0];
+	$offset  = $sm[0][1];
+
+	// Already linked anywhere in the matched span?
+	if ( preg_match( '/<a\b[^>]*href[^>]*>/i', $matched ) ) {
+		return 'already';
+	}
+	// Find anchor phrase within match
+	$arx = seobulkkit_blog_tolerant_rx( $anchor_text );
+	if ( ! $arx || ! preg_match( '/' . $arx . '/ui', $matched ) ) {
+		return 'anchor_missing';
+	}
+	if ( $dry ) {
+		return 'applied';
+	}
+	$safe_href = esc_url( $href );
+	$replaced  = preg_replace_callback(
+		'/' . $arx . '/ui',
+		function ( $am ) use ( $safe_href ) {
+			return '<a href="' . $safe_href . '">' . $am[0] . '</a>';
+		},
+		$matched,
+		1
+	);
+	$content = substr( $content, 0, $offset ) . $replaced . substr( $content, $offset + strlen( $matched ) );
+	return 'applied';
+}
+
+/** Apply a link in Elementor data via the FNR JSON path. Returns same codes as seobulkkit_blog_apply_link. */
+function seobulkkit_blog_link_via_elementor( $post_id, $find_text, $anchor_text, $href, $dry ) {
+	$el_raw = get_post_meta( $post_id, '_elementor_data', true );
+	if ( ! $el_raw ) {
+		return 'not_found';
+	}
+	$find_norm  = seobulkkit_blog_norm_text( $find_text );
+	$anchor_norm = seobulkkit_blog_norm_text( $anchor_text );
+	// Search plain text in the full JSON
+	if ( strpos( strtolower( $el_raw ), strtolower( $find_norm ) ) === false ) {
+		return 'not_found';
+	}
+	if ( strpos( $el_raw, '<a href' ) !== false ) {
+		// Rough check: does the anchor appear already linked?
+		if ( preg_match( '/"' . preg_quote( $anchor_norm, '/' ) . '"/i', $el_raw ) ) {
+			return 'already';
+		}
+	}
+	if ( $dry ) {
+		return 'applied';
+	}
+	// Build JSON-safe find/replace
+	$find_json = substr( wp_json_encode( $find_text ), 1, -1 );
+	$link_html = '<a href="' . esc_url( $href ) . '">' . esc_html( $anchor_text ) . '</a>';
+	$rep_text  = str_replace( $anchor_text, $link_html, $find_text );
+	$rep_json  = substr( wp_json_encode( $rep_text ), 1, -1 );
+	$count     = 0;
+	$new_el    = seobulkkit_fnr_replace( $find_json, $rep_json, $el_raw, false, $count );
+	if ( $count > 0 ) {
+		update_post_meta( $post_id, '_elementor_data', wp_slash( $new_el ) );
+		update_post_meta( $post_id, '_elementor_css', '' );
+		return 'applied';
+	}
+	return 'not_found';
+}
+
+/**
+ * Extract positioning units from post content.
+ * Each unit: array( 'type' => 'heading'|'paragraph'|'other', 'level' => int, 'text' => string, 'start' => int, 'end' => int )
+ */
+function seobulkkit_blog_content_units( $content ) {
+	$units = array();
+	if ( has_blocks( $content ) ) {
+		// Collect paragraph and heading blocks
+		preg_match_all( '/<!--\s*wp:paragraph\b[^>]*-->([\s\S]*?)<!--\s*\/wp:paragraph\s*-->/i', $content, $pm, PREG_SET_ORDER | PREG_OFFSET_CAPTURE );
+		foreach ( $pm as $bm ) {
+			$units[] = array(
+				'type'  => 'paragraph',
+				'level' => 0,
+				'text'  => seobulkkit_blog_norm_text( $bm[1][0] ),
+				'start' => $bm[0][1],
+				'end'   => $bm[0][1] + strlen( $bm[0][0] ),
+			);
+		}
+		preg_match_all( '/<!--\s*wp:heading([^-]|-(?!-))*-->([\s\S]*?)<!--\s*\/wp:heading\s*-->/i', $content, $hm, PREG_SET_ORDER | PREG_OFFSET_CAPTURE );
+		foreach ( $hm as $bm ) {
+			$lvl = 2;
+			if ( preg_match( '/level["\s:]+(\d)/', $bm[0][0], $lm ) ) {
+				$lvl = (int) $lm[1];
+			} elseif ( preg_match( '/<h(\d)/i', $bm[0][0], $lm ) ) {
+				$lvl = (int) $lm[1];
+			}
+			$units[] = array(
+				'type'  => 'heading',
+				'level' => $lvl,
+				'text'  => seobulkkit_blog_norm_text( $bm[0][0] ),
+				'start' => $bm[0][1],
+				'end'   => $bm[0][1] + strlen( $bm[0][0] ),
+			);
+		}
+	} else {
+		preg_match_all( '/<(h[1-6]|p)\b[^>]*>([\s\S]*?)<\/\1\s*>/i', $content, $m, PREG_SET_ORDER | PREG_OFFSET_CAPTURE );
+		foreach ( $m as $bm ) {
+			$tag = strtolower( $bm[1][0] );
+			$lvl = ( $tag[0] === 'h' ) ? (int) $tag[1] : 0;
+			$units[] = array(
+				'type'  => ( $tag[0] === 'h' ? 'heading' : 'paragraph' ),
+				'level' => $lvl,
+				'text'  => seobulkkit_blog_norm_text( $bm[2][0] ),
+				'start' => $bm[0][1],
+				'end'   => $bm[0][1] + strlen( $bm[0][0] ),
+			);
+		}
+	}
+	usort( $units, function ( $a, $b ) { return $a['start'] - $b['start']; } );
+	return $units;
+}
+
+/**
+ * Resolve a placement instruction to an insertion offset in $content.
+ * Returns array( 'offset' => int, 'after' => bool, 'hint' => string ) or false.
+ */
+function seobulkkit_blog_resolve_placement( $content, $location ) {
+	if ( empty( $location ) || seobulkkit_blog_is_noop( $location ) ) {
+		return false;
+	}
+	$loc   = seobulkkit_blog_norm_text( $location );
+	$units = seobulkkit_blog_content_units( $content );
+	if ( empty( $units ) ) {
+		return false;
+	}
+	$paras = array_values( array_filter( $units, function ( $u ) { return $u['type'] === 'paragraph'; } ) );
+	$heads = array_values( array_filter( $units, function ( $u ) { return $u['type'] === 'heading'; } ) );
+	$last  = $units[ count( $units ) - 1 ];
+
+	// "end of post" / "bottom" / "after last paragraph"
+	if ( preg_match( '/\b(?:end|bottom|after the last|after last)\b/', $loc ) ) {
+		return array( 'offset' => $last['end'], 'after' => true, 'hint' => 'End of post' );
+	}
+	// "start of post" / "beginning" / "top"
+	if ( preg_match( '/\b(?:start|beginning|top)\b/', $loc ) ) {
+		return array( 'offset' => $units[0]['start'], 'after' => false, 'hint' => 'Start of post' );
+	}
+	// "near the end" / "close to the end" / "near the bottom"
+	if ( preg_match( '/\bnear(?: the)? (?:end|bottom)\b/', $loc ) ) {
+		$idx = max( 0, count( $units ) - 2 );
+		return array( 'offset' => $units[ $idx ]['end'], 'after' => true, 'hint' => 'Near end of post' );
+	}
+	// "middle" / "center"
+	if ( preg_match( '/\b(?:middle|center)\b/', $loc ) ) {
+		$mid = (int) floor( count( $units ) / 2 );
+		return array( 'offset' => $units[ $mid ]['end'], 'after' => true, 'hint' => 'Middle of post' );
+	}
+
+	// Extract quoted text: 'below/after the paragraph "some text"'
+	if ( preg_match( '/(?:below|after|above|before)\s+(?:the\s+)?(?:paragraph\s+)?["\x{201c}](.+?)["\x{201d}]/iu', $location, $qm ) ) {
+		$needle = seobulkkit_blog_norm_text( $qm[1] );
+		$after  = ! preg_match( '/\b(?:above|before)\b/', $loc );
+		foreach ( $units as $u ) {
+			if ( strpos( $u['text'], $needle ) !== false ) {
+				return array( 'offset' => $after ? $u['end'] : $u['start'], 'after' => $after, 'hint' => 'Quoted text match' );
+			}
+		}
+	}
+
+	// "below/after/above/before the heading about X" / "below heading X"
+	$after_heading = preg_match( '/\b(?:below|after|under)\b/', $loc );
+	$is_heading_ref = preg_match( '/\b(?:heading|section|h[1-6])\b/', $loc );
+	if ( $is_heading_ref ) {
+		// Extract keywords from location (strip leading instruction words)
+		$keywords = preg_replace( '/^.*?\b(?:about|regarding|on|entitled?|titled?|called?|containing|with(?:\s+the\s+text)?)\s+/i', '', $location );
+		$keywords = preg_replace( '/^.*?\bheading\b\s*/i', '', $keywords );
+		$keywords = seobulkkit_blog_norm_text( $keywords );
+		$kwords   = array_filter( preg_split( '/\s+/', $keywords ), function ( $w ) { return strlen( $w ) > 3; } );
+		$best     = null;
+		$best_sc  = 0;
+		foreach ( $heads as $h ) {
+			$sc = 0;
+			foreach ( $kwords as $kw ) {
+				if ( strpos( $h['text'], $kw ) !== false ) {
+					$sc++;
+				}
+			}
+			if ( $sc > $best_sc ) {
+				$best_sc = $sc;
+				$best    = $h;
+			}
+		}
+		if ( $best && $best_sc > 0 ) {
+			return array( 'offset' => $after_heading ? $best['end'] : $best['start'], 'after' => (bool) $after_heading, 'hint' => 'Heading keyword match' );
+		}
+	}
+
+	// "after/below paragraph N" / "below the 2nd paragraph"
+	if ( preg_match( '/\b(?:after|below)\b.*?\b(\d+)(?:st|nd|rd|th)?\s+paragraph\b/i', $location, $nm ) ) {
+		$n = (int) $nm[1];
+		if ( isset( $paras[ $n - 1 ] ) ) {
+			return array( 'offset' => $paras[ $n - 1 ]['end'], 'after' => true, 'hint' => "After paragraph {$n}" );
+		}
+	}
+	// "after the main content" / "below the main content"
+	if ( preg_match( '/\b(?:main content|body content|article body)\b/', $loc ) ) {
+		return array( 'offset' => $last['end'], 'after' => true, 'hint' => 'After main content' );
+	}
+
+	// Generic keyword scan over all units (fallback)
+	$kwords = array_filter( preg_split( '/\s+/', $loc ), function ( $w ) { return strlen( $w ) > 4; } );
+	$after  = ! preg_match( '/\b(?:above|before)\b/', $loc );
+	$best   = null;
+	$best_sc = 0;
+	foreach ( $units as $u ) {
+		$sc = 0;
+		foreach ( $kwords as $kw ) {
+			if ( strpos( $u['text'], $kw ) !== false ) {
+				$sc++;
+			}
+		}
+		if ( $sc > $best_sc ) {
+			$best_sc = $sc;
+			$best    = $u;
+		}
+	}
+	if ( $best && $best_sc >= 2 ) {
+		return array( 'offset' => $after ? $best['end'] : $best['start'], 'after' => $after, 'hint' => 'Fuzzy text match' );
+	}
+
+	return false;
+}
+
+/** Insert $html into $content at byte offset. */
+function seobulkkit_blog_insert_at( $content, $offset, $html ) {
+	return substr( $content, 0, $offset ) . "\n" . $html . "\n" . substr( $content, $offset );
+}
+
+/** Gutenberg button block HTML. */
+function seobulkkit_blog_button_block( $text, $url, $is_gutenberg ) {
+	$safe = esc_url( $url );
+	$esc  = esc_html( $text );
+	if ( $is_gutenberg ) {
+		return "<!-- wp:buttons -->\n<div class=\"wp-block-buttons\"><!-- wp:button -->\n<div class=\"wp-block-button\"><a class=\"wp-block-button__link wp-element-button\" href=\"{$safe}\">{$esc}</a></div>\n<!-- /wp:button --></div>\n<!-- /wp:buttons -->";
+	}
+	return "<p><a href=\"{$safe}\" class=\"button\">{$esc}</a></p>";
+}
+
+/** Gutenberg shortcode block / classic shortcode. */
+function seobulkkit_blog_form_block( $shortcode, $is_gutenberg ) {
+	$esc = esc_html( $shortcode );
+	if ( $is_gutenberg ) {
+		return "<!-- wp:shortcode -->\n{$shortcode}\n<!-- /wp:shortcode -->";
+	}
+	return $shortcode;
+}
+
+/** Gutenberg image block / classic img for a sideloaded attachment. */
+function seobulkkit_blog_image_block( $att_id, $alt, $title, $is_gutenberg ) {
+	$src = wp_get_attachment_url( $att_id );
+	if ( ! $src ) {
+		return '';
+	}
+	$esc_alt   = esc_attr( $alt );
+	$esc_title = esc_attr( $title );
+	$esc_src   = esc_url( $src );
+	if ( $is_gutenberg ) {
+		$attrs = array( 'id' => $att_id, 'sizeSlug' => 'full', 'linkDestination' => 'none' );
+		$json  = wp_json_encode( $attrs );
+		$tc    = ( $title !== '' ) ? " title=\"{$esc_title}\"" : '';
+		return "<!-- wp:image {$json} -->\n<figure class=\"wp-block-image size-full\"><img src=\"{$esc_src}\" alt=\"{$esc_alt}\"{$tc} class=\"wp-image-{$att_id}\"/></figure>\n<!-- /wp:image -->";
+	}
+	$tc = ( $title !== '' ) ? " title=\"{$esc_title}\"" : '';
+	return "<img src=\"{$esc_src}\" alt=\"{$esc_alt}\"{$tc} />";
+}
+
+/**
+ * Sideload an image from a URL or from an embedded DOCX ZIP entry.
+ * Returns attachment ID (int) or WP_Error.
+ */
+function seobulkkit_blog_sideload( $url, $zip_path, $zip_entry, $post_id, $alt, $title ) {
+	require_once ABSPATH . 'wp-admin/includes/image.php';
+	require_once ABSPATH . 'wp-admin/includes/file.php';
+	require_once ABSPATH . 'wp-admin/includes/media.php';
+
+	$src_key = $url ? $url : ( $zip_path . '::' . $zip_entry );
+	$hash    = md5( $src_key );
+
+	// Deduplicate: has this source already been sideloaded?
+	$existing = get_posts( array(
+		'post_type'   => 'attachment',
+		'numberposts' => 1,
+		'meta_key'    => SEOBULKKIT_BLOG_SRC_URL_META,
+		'meta_value'  => $hash,
+		'fields'      => 'ids',
+	) );
+	if ( ! empty( $existing ) ) {
+		$att_id = $existing[0];
+		// Update alt + title if requested.
+		if ( $alt !== '' ) {
+			update_post_meta( $att_id, '_wp_attachment_image_alt', sanitize_text_field( $alt ) );
+		}
+		if ( $title !== '' ) {
+			wp_update_post( array( 'ID' => $att_id, 'post_title' => sanitize_text_field( $title ) ) );
+		}
+		return $att_id;
+	}
+
+	$tmp = null;
+	if ( $url ) {
+		// Download from URL to a temp file.
+		$tmp = download_url( $url );
+		if ( is_wp_error( $tmp ) ) {
+			return $tmp;
+		}
+		$basename = basename( wp_parse_url( $url, PHP_URL_PATH ) );
+	} else {
+		// Extract from DOCX ZIP.
+		if ( ! class_exists( 'ZipArchive' ) ) {
+			return new WP_Error( 'no_zip', 'ZipArchive is not available on this server.' );
+		}
+		$z = new ZipArchive();
+		if ( true !== $z->open( $zip_path ) ) {
+			return new WP_Error( 'zip_open', 'Could not open the DOCX file to extract the image.' );
+		}
+		$img_data = $z->getFromName( $zip_entry );
+		$z->close();
+		if ( false === $img_data ) {
+			return new WP_Error( 'zip_entry', 'Image entry not found in the DOCX.' );
+		}
+		$ext     = pathinfo( $zip_entry, PATHINFO_EXTENSION );
+		$ext     = strtolower( $ext ? $ext : 'jpg' );
+		$tmpfile = seobulkkit_upload_subdir() . '/tmp-' . uniqid() . '.' . $ext;
+		$upload  = wp_upload_dir();
+		$tmpfile = trailingslashit( $upload['basedir'] ) . $tmpfile;
+		global $wp_filesystem;
+		if ( empty( $wp_filesystem ) ) {
+			WP_Filesystem();
+		}
+		$wp_filesystem->put_contents( $tmpfile, $img_data );
+		$tmp      = $tmpfile;
+		$basename = basename( $zip_entry );
+	}
+
+	$file_array = array(
+		'name'     => sanitize_file_name( $basename ),
+		'tmp_name' => $tmp,
+	);
+	$att_id = media_handle_sideload( $file_array, $post_id, $title ? $title : '' );
+	if ( is_file( $tmp ) ) {
+		@unlink( $tmp );
+	}
+	if ( is_wp_error( $att_id ) ) {
+		return $att_id;
+	}
+	if ( $alt !== '' ) {
+		update_post_meta( $att_id, '_wp_attachment_image_alt', sanitize_text_field( $alt ) );
+	}
+	update_post_meta( $att_id, SEOBULKKIT_BLOG_SRC_URL_META, $hash );
+	return $att_id;
+}
+
+/** Detect which page builder (if any) owns this post. Returns 'none'|'elementor'|'divi'|'wpbakery'|'beaver'|'bricks'|'other'. */
+function seobulkkit_blog_detect_builder( $post_id ) {
+	$em = get_post_meta( $post_id, '_elementor_edit_mode', true );
+	if ( $em === 'builder' ) {
+		return 'elementor';
+	}
+	$c = get_post_field( 'post_content', $post_id );
+	if ( strpos( $c, '[et_pb_' ) !== false ) {
+		return 'divi';
+	}
+	if ( strpos( $c, '[vc_row' ) !== false ) {
+		return 'wpbakery';
+	}
+	if ( strpos( $c, '[fl_builder_insert_layout' ) !== false ) {
+		return 'beaver';
+	}
+	if ( preg_match( '/<div[^>]+bricks-/i', $c ) ) {
+		return 'bricks';
+	}
+	return 'none';
+}
+
+/** Find a known form shortcode in the content of the contact page. Returns shortcode string or ''. */
+function seobulkkit_blog_find_form_shortcode( $contact_url ) {
+	$patterns = array(
+		'contact-form-7' => '/\[contact-form-7[^\]]*\]/i',
+		'wpforms'        => '/\[wpforms[^\]]*\]/i',
+		'gravityforms'   => '/\[gravityform[^\]]*\]/i',
+		'fluentform'     => '/\[fluentform[^\]]*\]/i',
+		'ninja-forms'    => '/\[ninja_form[^\]]*\]/i',
+		'formidable'     => '/\[formidable[^\]]*\]/i',
+		'forminator'     => '/\[forminator_form[^\]]*\]/i',
+	);
+	$resolved = seobulkkit_meta_resolve_url( $contact_url );
+	if ( ! $resolved ) {
+		return '';
+	}
+	$post = get_post( $resolved['id'] );
+	if ( ! $post ) {
+		return '';
+	}
+	$haystack = $post->post_content;
+	// Also check Elementor data
+	$el = get_post_meta( $resolved['id'], '_elementor_data', true );
+	if ( $el ) {
+		$haystack .= ' ' . $el;
+	}
+	foreach ( $patterns as $pat ) {
+		if ( preg_match( $pat, $haystack, $m ) ) {
+			return $m[0];
+		}
+	}
+	return '';
+}
+
+/** Save a JSON-LD schema string to the post's schema meta, replacing any existing entry of the same @type. */
+function seobulkkit_blog_schema_save( $post_id, $json_string ) {
+	$json_string = trim( $json_string );
+	$decoded     = json_decode( $json_string, true );
+	if ( ! is_array( $decoded ) ) {
+		return false;
+	}
+	$type = isset( $decoded['@type'] ) ? $decoded['@type'] : '';
+	$meta_key   = SEOBULKKIT_SCHEMA_META_KEY;
+	$existing   = get_post_meta( $post_id, $meta_key, true );
+	if ( ! is_array( $existing ) ) {
+		$existing = array();
+	}
+	// Remove existing entry of this @type.
+	foreach ( $existing as $k => $v ) {
+		$d = json_decode( $v, true );
+		if ( is_array( $d ) && isset( $d['@type'] ) && $d['@type'] === $type ) {
+			unset( $existing[ $k ] );
+		}
+	}
+	$existing   = array_values( $existing );
+	$existing[] = seobulkkit_schema_normalize_json_whitespace( $json_string );
+	return update_post_meta( $post_id, $meta_key, wp_slash( wp_json_encode( $existing ) ) );
+}
+
+/**
+ * Convert content DOCX blocks to Gutenberg (or classic) HTML.
+ * Content-doc images are sideloaded using the image_alts from $plan.
+ */
+function seobulkkit_blog_convert_content( $blocks, $plan, $post_id, $zip_path ) {
+	$is_gutenberg = use_block_editor_for_post_type( 'post' );
+	$html         = '';
+	$img_idx      = 0; // counts embedded images encountered so far
+
+	foreach ( $blocks as $b ) {
+		if ( $b['type'] === 'table' ) {
+			$html .= seobulkkit_blog_table_to_html( $b, $is_gutenberg );
+			continue;
+		}
+		// paragraph block
+		$lines = $b['lines'];
+		if ( empty( $lines ) ) {
+			continue;
+		}
+		// Collect all images in this paragraph block
+		$imgs = array();
+		foreach ( $lines as $ln ) {
+			foreach ( $ln['images'] as $entry ) {
+				$imgs[] = $entry;
+			}
+		}
+		if ( ! empty( $imgs ) ) {
+			foreach ( $imgs as $entry ) {
+				// Find matching plan alt entry
+				$alt   = '';
+				$title = '';
+				foreach ( $plan['image_alts'] as $ia ) {
+					if ( $ia['kind'] === 'content' && $ia['from_doc'] && $ia['file'] === $entry ) {
+						$alt   = $ia['alt'];
+						$title = '';
+						break;
+					}
+				}
+				$img_idx++;
+				// Try to match by sequential index
+				if ( $alt === '' ) {
+					foreach ( $plan['image_alts'] as $ia ) {
+						if ( $ia['kind'] === 'content' && $ia['from_doc'] && $ia['n'] === $img_idx ) {
+							$alt = $ia['alt'];
+							break;
+						}
+					}
+				}
+				$att_id = seobulkkit_blog_sideload( '', $zip_path, $entry, $post_id, $alt, $title );
+				if ( ! is_wp_error( $att_id ) ) {
+					$html .= seobulkkit_blog_image_block( $att_id, $alt, $title, $is_gutenberg ) . "\n";
+				}
+			}
+			continue;
+		}
+
+		$first_line = $lines[0];
+		$style      = $b['style'];
+		$list_type  = $b['list'];
+		$line_texts = array();
+		foreach ( $lines as $ln ) {
+			$line_texts[] = $ln['rich'];
+		}
+		$inner_html = implode( '<br />', $line_texts );
+
+		if ( $style !== '' && preg_match( '/^h([1-6])$/', $style, $hm ) ) {
+			$lv = $hm[1];
+			if ( $is_gutenberg ) {
+				$attrs = array( 'level' => (int) $lv );
+				$json  = wp_json_encode( $attrs );
+				$html .= "<!-- wp:heading {$json} -->\n<h{$lv}>{$inner_html}</h{$lv}>\n<!-- /wp:heading -->\n";
+			} else {
+				$html .= "<h{$lv}>{$inner_html}</h{$lv}>\n";
+			}
+		} elseif ( $list_type !== '' ) {
+			// Collect consecutive list items
+			$items    = array();
+			$items[]  = $first_line['rich'];
+			$html    .= ''; // will add after collecting
+			// (single-item list from one paragraph - fine for now)
+			if ( $list_type === 'ol' ) {
+				if ( $is_gutenberg ) {
+					$html .= "<!-- wp:list {\"ordered\":true} -->\n<ol class=\"wp-block-list\"><li>{$first_line['rich']}</li></ol>\n<!-- /wp:list -->\n";
+				} else {
+					$html .= "<ol><li>{$first_line['rich']}</li></ol>\n";
+				}
+			} else {
+				if ( $is_gutenberg ) {
+					$html .= "<!-- wp:list -->\n<ul class=\"wp-block-list\"><li>{$first_line['rich']}</li></ul>\n<!-- /wp:list -->\n";
+				} else {
+					$html .= "<ul><li>{$first_line['rich']}</li></ul>\n";
+				}
+			}
+		} else {
+			// Plain paragraph
+			$text = trim( $first_line['text'] );
+			if ( $text === '' ) {
+				continue;
+			}
+			if ( $is_gutenberg ) {
+				$html .= "<!-- wp:paragraph -->\n<p>{$inner_html}</p>\n<!-- /wp:paragraph -->\n";
+			} else {
+				$html .= "<p>{$inner_html}</p>\n";
+			}
+		}
+	}
+	return $html;
+}
+
+/** Convert a table block to HTML. */
+function seobulkkit_blog_table_to_html( $b, $is_gutenberg ) {
+	$html = '';
+	$rows = $b['rows'];
+	if ( empty( $rows ) ) {
+		return '';
+	}
+	$html .= "<table>\n";
+	foreach ( $rows as $ri => $row ) {
+		$html .= '<tr>';
+		foreach ( $row as $cell ) {
+			$td_html = '';
+			foreach ( $cell as $cb ) {
+				if ( $cb['type'] === 'p' && ! empty( $cb['lines'] ) ) {
+					$td_html .= $cb['lines'][0]['rich'];
+				}
+			}
+			$tag   = ( $ri === 0 ) ? 'th' : 'td';
+			$html .= "<{$tag}>{$td_html}</{$tag}>";
+		}
+		$html .= "</tr>\n";
+	}
+	$html .= "</table>\n";
+	if ( $is_gutenberg ) {
+		return "<!-- wp:table -->\n<figure class=\"wp-block-table\">{$html}</figure>\n<!-- /wp:table -->\n";
+	}
+	return $html;
+}
+
+/**
+ * Resolve a post from the plan: find published, draft/pending, or create a new Draft.
+ * Returns array( 'post_id', 'post_title', 'created', 'fatal' ).
+ */
+function seobulkkit_blog_resolve_post( $plan, $content_blocks, $zip_path, $dry ) {
+	$out = array( 'post_id' => 0, 'post_title' => '', 'created' => false, 'fatal' => '' );
+
+	if ( empty( $plan['url'] ) ) {
+		$out['fatal'] = 'No Blog URL found in this document.';
+		return $out;
+	}
+
+	// Try published post first.
+	$resolved = seobulkkit_meta_resolve_url( $plan['url'] );
+	if ( $resolved ) {
+		$post            = get_post( $resolved['id'] );
+		$out['post_id']  = $resolved['id'];
+		$out['post_title'] = $post ? $post->post_title : '';
+		return $out;
+	}
+
+	// Try any post (including drafts) by slug.
+	$slug = sanitize_title( basename( rtrim( wp_parse_url( $plan['url'], PHP_URL_PATH ), '/' ) ) );
+	if ( $slug ) {
+		$posts = get_posts( array(
+			'name'           => $slug,
+			'post_type'      => 'post',
+			'post_status'    => array( 'draft', 'pending', 'future', 'private', 'publish' ),
+			'numberposts'    => 1,
+		) );
+		if ( ! empty( $posts ) ) {
+			$out['post_id']    = $posts[0]->ID;
+			$out['post_title'] = $posts[0]->post_title;
+			return $out;
+		}
+	}
+
+	// Need content doc to create a draft.
+	if ( empty( $content_blocks ) ) {
+		$out['fatal'] = 'No published post or draft was found for ' . esc_html( $plan['url'] ) . '. Upload the content document alongside the suggestion document to allow a Draft to be created.';
+		return $out;
+	}
+
+	// Determine title from content doc (first h1 or title-style paragraph).
+	$title = '';
+	foreach ( $content_blocks as $b ) {
+		if ( $b['type'] === 'p' && $b['style'] === 'h1' && ! empty( $b['lines'][0]['text'] ) ) {
+			$title = trim( $b['lines'][0]['text'] );
+			break;
+		}
+	}
+	if ( $title === '' && ! empty( $plan['meta_title'] ) ) {
+		$title = $plan['meta_title'];
+	}
+	if ( $title === '' ) {
+		$title = $slug ? str_replace( '-', ' ', $slug ) : 'New Post';
+	}
+
+	if ( $dry ) {
+		$out['post_id']    = 0;
+		$out['post_title'] = $title . ' (new draft)';
+		$out['created']    = true;
+		return $out;
+	}
+
+	// Convert content doc to post content.
+	$post_content = seobulkkit_blog_convert_content( $content_blocks, $plan, 0, $zip_path );
+
+	$post_arr = array(
+		'post_title'   => wp_strip_all_tags( $title ),
+		'post_name'    => $slug,
+		'post_content' => $post_content,
+		'post_status'  => 'draft',
+		'post_type'    => 'post',
+	);
+	$post_id  = wp_insert_post( wp_slash( $post_arr ), true );
+	if ( is_wp_error( $post_id ) ) {
+		$out['fatal'] = 'Could not create a Draft: ' . $post_id->get_error_message();
+		return $out;
+	}
+	$out['post_id']    = $post_id;
+	$out['post_title'] = wp_strip_all_tags( $title );
+	$out['created']    = true;
+	return $out;
+}
+
+/** Shorthand to build a row array for the runner. */
+function seobulkkit_blog_row( $key, $section, $detail, $status, $msg = '' ) {
+	return array(
+		'key'     => $key,
+		'section' => $section,
+		'detail'  => $detail,
+		'status'  => $status,
+		'msg'     => (string) $msg,
+	);
+}
+
+/**
+ * Run all Blog Optimization actions for one document.
+ *
+ * @param array  $doc_data  Entry from the job option (file, plan, content_file, ...).
+ * @param array  $skip      List of action keys to skip.
+ * @param bool   $dry       If true, do not save anything; return 'ready'/'noop'/'manual' rows.
+ * @return array            {post_id, post_title, edit, view, created, fatal, rows[]}
+ */
+function seobulkkit_blog_run( $doc_data, $skip, $dry ) {
+	$result = array(
+		'post_id'    => 0,
+		'post_title' => '',
+		'edit'       => '',
+		'view'       => '',
+		'created'    => false,
+		'fatal'      => '',
+		'rows'       => array(),
+	);
+
+	$plan     = isset( $doc_data['plan'] ) ? $doc_data['plan'] : seobulkkit_blog_empty_plan();
+	$zip_path = isset( $doc_data['file'] ) ? $doc_data['file'] : '';
+	$rows     = &$result['rows'];
+
+	// --- Resolve post ---
+	$content_blocks = array();
+	if ( ! empty( $doc_data['content_file'] ) && file_exists( $doc_data['content_file'] ) ) {
+		$cb = seobulkkit_blog_docx_blocks( $doc_data['content_file'] );
+		if ( ! is_wp_error( $cb ) ) {
+			$content_blocks = $cb;
+		}
+	}
+	$pr = seobulkkit_blog_resolve_post( $plan, $content_blocks, $zip_path, $dry );
+	if ( $pr['fatal'] ) {
+		$result['fatal'] = $pr['fatal'];
+		$rows[] = seobulkkit_blog_row( 'draft', 'Post', '', 'error', $pr['fatal'] );
+		return $result;
+	}
+	$post_id              = $pr['post_id'];
+	$result['post_id']    = $post_id;
+	$result['post_title'] = $pr['post_title'];
+	$result['created']    = $pr['created'];
+	if ( ! $dry && $post_id ) {
+		$result['edit'] = get_edit_post_link( $post_id, 'raw' );
+		$result['view'] = get_permalink( $post_id );
+	}
+
+	$draft_detail = $pr['created'] ? 'Create Draft post: ' . $pr['post_title'] : 'Post found: ' . $pr['post_title'];
+	$draft_status = $dry ? 'ready' : 'applied';
+	$rows[]       = seobulkkit_blog_row( 'draft', 'Post', $draft_detail, in_array( 'draft', $skip ) ? 'skipped' : $draft_status, '' );
+
+	// Need a real post ID to continue for non-dry runs.
+	if ( ! $post_id && ! $dry ) {
+		return $result;
+	}
+
+	// Load post data (for dry run, use a stub).
+	$post = $post_id ? get_post( $post_id ) : null;
+	if ( ! $post && ! $dry ) {
+		$result['fatal'] = 'Could not load the post.';
+		return $result;
+	}
+	$content         = $post ? $post->post_content : '';
+	$content_changed = false;
+	$is_gutenberg    = has_blocks( $content );
+	$builder         = $post_id ? seobulkkit_blog_detect_builder( $post_id ) : 'none';
+	$builder_post    = ( $builder !== 'none' && $builder !== 'elementor' );
+
+	// ---- CATEGORY ----
+	$cat_key = 'category';
+	if ( in_array( $cat_key, $skip ) ) {
+		$rows[] = seobulkkit_blog_row( $cat_key, 'Category', '', 'skipped', '' );
+	} elseif ( ! seobulkkit_blog_is_noop( $plan['category'] ) ) {
+		$cat_name = trim( $plan['category'] );
+		if ( $dry ) {
+			$cat    = get_term_by( 'name', $cat_name, 'category' );
+			$exists = $cat ? true : false;
+			$terms  = $post_id ? wp_get_post_terms( $post_id, 'category', array( 'fields' => 'names' ) ) : array();
+			$has    = in_array( strtolower( $cat_name ), array_map( 'strtolower', is_array( $terms ) ? $terms : array() ) );
+			$detail = ( $exists ? 'Set category: ' : 'Create and set category: ' ) . $cat_name;
+			$rows[] = seobulkkit_blog_row( $cat_key, 'Category', $detail, $has ? 'noop' : 'ready', $has ? 'Already assigned' : '' );
+		} else {
+			$cat = get_term_by( 'name', $cat_name, 'category' );
+			if ( ! $cat ) {
+				$ins = wp_insert_term( $cat_name, 'category' );
+				$cat_id = ( ! is_wp_error( $ins ) ) ? $ins['term_id'] : 0;
+			} else {
+				$cat_id = $cat->term_id;
+			}
+			if ( $cat_id ) {
+				$cur      = wp_get_post_terms( $post_id, 'category', array( 'fields' => 'ids' ) );
+				$default  = (int) get_option( 'default_category', 1 );
+				$new_list = array_values( array_unique( array_merge( array_diff( is_array( $cur ) ? $cur : array(), array( $default ) ), array( $cat_id ) ) ) );
+				$r        = wp_set_post_terms( $post_id, $new_list, 'category' );
+				$rows[]   = seobulkkit_blog_row( $cat_key, 'Category', "Set category: {$cat_name}", is_wp_error( $r ) ? 'error' : 'applied', is_wp_error( $r ) ? $r->get_error_message() : '' );
+			} else {
+				$rows[] = seobulkkit_blog_row( $cat_key, 'Category', "Set category: {$cat_name}", 'error', 'Failed to create or find the category.' );
+			}
+		}
+	} else {
+		$rows[] = seobulkkit_blog_row( $cat_key, 'Category', '', 'noop', 'No change suggested' );
+	}
+
+	// ---- TAGS ----
+	$tag_key = 'tags';
+	if ( in_array( $tag_key, $skip ) ) {
+		$rows[] = seobulkkit_blog_row( $tag_key, 'Tags', '', 'skipped', '' );
+	} elseif ( ! empty( $plan['tags'] ) ) {
+		$tag_list = $plan['tags'];
+		if ( $dry ) {
+			$rows[] = seobulkkit_blog_row( $tag_key, 'Tags', 'Add tags: ' . implode( ', ', $tag_list ), 'ready', '' );
+		} else {
+			$r = wp_set_post_tags( $post_id, $tag_list, true ); // true = append
+			$rows[] = seobulkkit_blog_row( $tag_key, 'Tags', 'Added tags: ' . implode( ', ', $tag_list ), is_wp_error( $r ) ? 'error' : 'applied', is_wp_error( $r ) ? $r->get_error_message() : '' );
+		}
+	} else {
+		$rows[] = seobulkkit_blog_row( $tag_key, 'Tags', '', 'noop', 'No tags suggested' );
+	}
+
+	// ---- READ MORE (informational) ----
+	if ( $plan['read_more'] !== '' ) {
+		if ( seobulkkit_blog_is_noop( $plan['read_more'] ) ) {
+			$rows[] = seobulkkit_blog_row( 'read_more', 'Read More', $plan['read_more'], 'noop', '' );
+		} else {
+			$rows[] = seobulkkit_blog_row( 'read_more', 'Read More', $plan['read_more'], 'manual', 'Add this manually in WordPress -- Read More links cannot be automated via this plugin.' );
+		}
+	}
+
+	// ---- FEATURED IMAGE NOTE (informational) ----
+	if ( $plan['featured_note'] !== '' ) {
+		if ( seobulkkit_blog_is_noop( $plan['featured_note'] ) ) {
+			$rows[] = seobulkkit_blog_row( 'featured_note', 'Featured Image', $plan['featured_note'], 'noop', '' );
+		} else {
+			$rows[] = seobulkkit_blog_row( 'featured_note', 'Featured Image', $plan['featured_note'], 'manual', 'Upload and set the featured image manually via the post editor.' );
+		}
+	}
+
+	// ---- FAQ SCHEMA NOTE (informational) ----
+	if ( $plan['faq_note'] !== '' ) {
+		if ( seobulkkit_blog_is_noop( $plan['faq_note'] ) ) {
+			$rows[] = seobulkkit_blog_row( 'faq_note', 'FAQ Schema', $plan['faq_note'], 'noop', '' );
+		} else {
+			$rows[] = seobulkkit_blog_row( 'faq_note', 'FAQ Schema', $plan['faq_note'], 'manual', 'No FAQ schema was added -- add it manually if needed.' );
+		}
+	}
+
+	// ---- META ----
+	$meta_key_action = 'meta';
+	if ( in_array( $meta_key_action, $skip ) ) {
+		$rows[] = seobulkkit_blog_row( $meta_key_action, 'Meta', '', 'skipped', '' );
+	} elseif ( ! seobulkkit_blog_is_noop( $plan['meta_title'] ) || ! seobulkkit_blog_is_noop( $plan['meta_desc'] ) ) {
+		$active_seo = seobulkkit_meta_active_plugins();
+		if ( empty( $active_seo ) ) {
+			$rows[] = seobulkkit_blog_row( $meta_key_action, 'Meta', 'Set meta title and description', 'manual', 'No supported SEO plugin active (Yoast, RankMath, AIOSEO). Set meta manually.' );
+		} else {
+			$new_t = seobulkkit_blog_is_noop( $plan['meta_title'] ) ? '' : $plan['meta_title'];
+			$new_d = seobulkkit_blog_is_noop( $plan['meta_desc'] ) ? '' : $plan['meta_desc'];
+			if ( $dry ) {
+				$rows[] = seobulkkit_blog_row( $meta_key_action, 'Meta', 'Update meta title/description', 'ready', '' );
+			} else {
+				$existing = seobulkkit_meta_get_existing_meta( 'post', $post_id );
+				$t        = ( $new_t !== '' ) ? $new_t : $existing['title'];
+				$d        = ( $new_d !== '' ) ? $new_d : $existing['desc'];
+				seobulkkit_meta_write_post_meta( $post_id, $t, $d );
+				$rows[] = seobulkkit_blog_row( $meta_key_action, 'Meta', 'Updated meta title/description', 'applied', '' );
+			}
+		}
+	} else {
+		$rows[] = seobulkkit_blog_row( $meta_key_action, 'Meta', '', 'noop', 'No meta change suggested' );
+	}
+
+	// ---- H1 ----
+	$h1_key = 'h1';
+	if ( in_array( $h1_key, $skip ) ) {
+		$rows[] = seobulkkit_blog_row( $h1_key, 'H1', '', 'skipped', '' );
+	} elseif ( $plan['has_h1_line'] && ! seobulkkit_blog_is_noop( $plan['h1'] ) ) {
+		$new_h1 = trim( $plan['h1'] );
+		$old_h1 = trim( $plan['h1_existing'] );
+		if ( $dry ) {
+			$rows[] = seobulkkit_blog_row( $h1_key, 'Heading Tags', "Change H1 to: {$new_h1}", 'ready', '' );
+		} else {
+			$r   = seobulkkit_h1_apply_to_post( $post_id, $new_h1, $old_h1 );
+			$msg = is_array( $r ) && $r['changed'] > 0 ? "Updated {$r['changed']} heading(s)" : '';
+			$st  = ( is_array( $r ) && $r['changed'] === 0 ) ? 'noop' : 'applied';
+			$rows[] = seobulkkit_blog_row( $h1_key, 'Heading Tags', "Changed H1 to: {$new_h1}", $st, $msg );
+		}
+	} else {
+		$rows[] = seobulkkit_blog_row( $h1_key, 'Heading Tags', '', 'noop', 'No H1 change suggested' );
+	}
+
+	// ---- INTERNAL LINKS ----
+	foreach ( $plan['links'] as $li => $link ) {
+		$lkey = 'link_' . $li;
+		if ( in_array( $lkey, $skip ) ) {
+			$rows[] = seobulkkit_blog_row( $lkey, 'Internal Links', '', 'skipped', '' );
+			continue;
+		}
+		$lext = seobulkkit_blog_link_extract( $link['replace'] );
+		if ( ! $lext ) {
+			$rows[] = seobulkkit_blog_row( $lkey, 'Internal Links', $link['find'], 'manual', 'Could not read the link target from the Replace field.' );
+			continue;
+		}
+		$anchor = $lext['anchor'];
+		$href   = $lext['href'];
+		$detail = "Link \"{$anchor}\" to: {$href}";
+		if ( $dry ) {
+			$rows[] = seobulkkit_blog_row( $lkey, 'Internal Links', $detail, 'ready', '' );
+			continue;
+		}
+		$r = seobulkkit_blog_apply_link( $content, $link['find'], $anchor, $href, false );
+		if ( $r === 'applied' ) {
+			$content_changed = true;
+			$rows[] = seobulkkit_blog_row( $lkey, 'Internal Links', $detail, 'applied', '' );
+		} elseif ( $r === 'already' ) {
+			$rows[] = seobulkkit_blog_row( $lkey, 'Internal Links', $detail, 'noop', 'Already linked' );
+		} elseif ( $builder === 'elementor' ) {
+			$er = seobulkkit_blog_link_via_elementor( $post_id, $link['find'], $anchor, $href, false );
+			if ( $er === 'applied' ) {
+				$rows[] = seobulkkit_blog_row( $lkey, 'Internal Links', $detail, 'applied', 'Applied in Elementor data' );
+			} elseif ( $er === 'already' ) {
+				$rows[] = seobulkkit_blog_row( $lkey, 'Internal Links', $detail, 'noop', 'Already linked in Elementor' );
+			} else {
+				$rows[] = seobulkkit_blog_row( $lkey, 'Internal Links', $detail, 'manual', 'Text not found in post or Elementor data' );
+			}
+		} else {
+			$rows[] = seobulkkit_blog_row( $lkey, 'Internal Links', $detail, 'manual', 'Text not found in post content' );
+		}
+	}
+
+	// ---- IMAGE ALTS ----
+	foreach ( $plan['image_alts'] as $ai => $ia ) {
+		$akey = 'alt_' . $ai;
+		if ( in_array( $akey, $skip ) ) {
+			$rows[] = seobulkkit_blog_row( $akey, 'Image Alts', '', 'skipped', '' );
+			continue;
+		}
+		$new_alt = trim( $ia['alt'] );
+		if ( $new_alt === '' ) {
+			continue;
+		}
+		if ( $ia['kind'] === 'featured' ) {
+			$fid     = get_post_thumbnail_id( $post_id );
+			$detail  = "Set featured image alt: {$new_alt}";
+			if ( $dry ) {
+				$rows[] = seobulkkit_blog_row( $akey, 'Image Alts', $detail, $fid ? 'ready' : 'manual', $fid ? '' : 'No featured image set' );
+				continue;
+			}
+			if ( $fid ) {
+				update_post_meta( $fid, '_wp_attachment_image_alt', sanitize_text_field( $new_alt ) );
+				$rows[] = seobulkkit_blog_row( $akey, 'Image Alts', $detail, 'applied', '' );
+			} else {
+				$rows[] = seobulkkit_blog_row( $akey, 'Image Alts', $detail, 'manual', 'No featured image is set for this post' );
+			}
+		} else {
+			// Content image: find by URL or nth-image in content.
+			$img_url = seobulkkit_blog_first_url( $ia['url'] . ' ' . $ia['note'] );
+			$detail  = "Set content image alt: {$new_alt}" . ( $img_url ? '' : ' (image #' . $ia['n'] . ')' );
+			if ( $dry ) {
+				$rows[] = seobulkkit_blog_row( $akey, 'Image Alts', $detail, 'ready', '' );
+				continue;
+			}
+			$att_id = 0;
+			if ( $img_url ) {
+				$att_id = seobulkkit_alt_find_attachment_id_by_url( $img_url );
+			}
+			if ( ! $att_id ) {
+				// Find nth image in content.
+				preg_match_all( '/<img\b[^>]+>/i', $content, $imgs_found );
+				$idx = $ia['n'] > 0 ? $ia['n'] - 1 : 0;
+				if ( isset( $imgs_found[0][ $idx ] ) ) {
+					$img_tag = $imgs_found[0][ $idx ];
+					if ( preg_match( '/src=["\']([^"\']+)["\']/', $img_tag, $sm ) ) {
+						$att_id = seobulkkit_alt_find_attachment_id_by_url( $sm[1] );
+					}
+				}
+			}
+			if ( $att_id ) {
+				update_post_meta( $att_id, '_wp_attachment_image_alt', sanitize_text_field( $new_alt ) );
+				// Also update <img alt> in content.
+				if ( $img_url ) {
+					$tag_count = 0;
+					$old_alts  = array();
+					$new_c     = seobulkkit_alt_replace_alt_in_img_tags( $content, seobulkkit_alt_normalize_image_filename( $img_url ), $new_alt, $tag_count, $old_alts );
+					if ( $tag_count > 0 ) {
+						$content         = $new_c;
+						$content_changed = true;
+					}
+				}
+				$rows[] = seobulkkit_blog_row( $akey, 'Image Alts', $detail, 'applied', '' );
+			} else {
+				$rows[] = seobulkkit_blog_row( $akey, 'Image Alts', $detail, 'manual', 'Could not find the image in the media library' );
+			}
+		}
+	}
+
+	// ---- NEW IMAGE ----
+	$nim_key = 'newimg';
+	if ( in_array( $nim_key, $skip ) ) {
+		$rows[] = seobulkkit_blog_row( $nim_key, 'New Image', '', 'skipped', '' );
+	} else {
+		$ni = $plan['new_image'];
+		if ( $ni['url'] !== '' || $ni['file'] !== '' ) {
+			$detail = 'Insert new image' . ( $ni['alt'] ? ': ' . $ni['alt'] : '' );
+			if ( $builder_post ) {
+				$nim_manual_note = "Post uses {$builder} builder -- add image manually.";
+				if ( $ni['url'] !== '' ) {
+					$nim_manual_note .= " Image URL: {$ni['url']}.";
+				} elseif ( $ni['file'] !== '' ) {
+					$nim_manual_note .= " Image file embedded in DOCX: {$ni['file']}.";
+				}
+				if ( $ni['alt'] !== '' )      { $nim_manual_note .= " Alt: \"{$ni['alt']}\"."; }
+				if ( $ni['title'] !== '' )     { $nim_manual_note .= " Title: \"{$ni['title']}\"."; }
+				if ( $ni['location'] !== '' )  { $nim_manual_note .= " Location: {$ni['location']}."; }
+				if ( $ni['btn_text'] !== '' )  { $nim_manual_note .= " Button below image: \"{$ni['btn_text']}\" -> {$ni['btn_url']}."; }
+				$rows[] = seobulkkit_blog_row( $nim_key, 'New Image', $detail, 'manual', $nim_manual_note );
+			} elseif ( $dry ) {
+				$rows[] = seobulkkit_blog_row( $nim_key, 'New Image', $detail, 'ready', '' );
+			} else {
+				$att_id = seobulkkit_blog_sideload( $ni['url'] ? $ni['url'] : '', $zip_path, $ni['file'], $post_id, $ni['alt'], $ni['title'] );
+				if ( is_wp_error( $att_id ) ) {
+					$rows[] = seobulkkit_blog_row( $nim_key, 'New Image', $detail, 'error', $att_id->get_error_message() );
+				} else {
+					$img_html  = seobulkkit_blog_image_block( $att_id, $ni['alt'], $ni['title'], $is_gutenberg );
+					$placement = seobulkkit_blog_resolve_placement( $content, $ni['location'] );
+					if ( $img_html !== '' ) {
+						$insert_html = $img_html;
+						if ( $ni['btn_text'] !== '' && $ni['btn_url'] !== '' ) {
+							$insert_html .= "\n" . seobulkkit_blog_button_block( $ni['btn_text'], $ni['btn_url'], $is_gutenberg );
+						}
+						if ( $placement ) {
+							$content         = seobulkkit_blog_insert_at( $content, $placement['offset'], $insert_html );
+							$content_changed = true;
+							$rows[]          = seobulkkit_blog_row( $nim_key, 'New Image', $detail . ' (placed: ' . $placement['hint'] . ')', 'applied', '' );
+						} else {
+							// Upload succeeded; can't auto-place.
+							$rows[] = seobulkkit_blog_row( $nim_key, 'New Image', $detail . ' - image uploaded (ID ' . $att_id . ') but placement not resolved', 'manual', 'Placement text not understood. Add image (ID ' . $att_id . ') to the post manually.' );
+						}
+					}
+				}
+			}
+		} else {
+			$rows[] = seobulkkit_blog_row( $nim_key, 'New Image', '', 'noop', 'No new image suggested' );
+		}
+	}
+
+	// ---- CTA BUTTON ----
+	$cta_key = 'cta';
+	if ( in_array( $cta_key, $skip ) ) {
+		$rows[] = seobulkkit_blog_row( $cta_key, 'CTA Button', '', 'skipped', '' );
+	} else {
+		$cta = $plan['cta'];
+		if ( $cta['url'] !== '' && $cta['text'] !== '' ) {
+			$detail = "Add button: \"{$cta['text']}\" -> {$cta['url']}";
+			if ( $builder_post ) {
+				$cta_manual_note = "Post uses {$builder} builder -- add button manually.";
+				$cta_manual_note .= " Text: \"{$cta['text']}\".";
+				$cta_manual_note .= " URL: {$cta['url']}.";
+				if ( $cta['location'] !== '' ) { $cta_manual_note .= " Location: {$cta['location']}."; }
+				$rows[] = seobulkkit_blog_row( $cta_key, 'CTA Button', $detail, 'manual', $cta_manual_note );
+			} elseif ( $dry ) {
+				$placement = seobulkkit_blog_resolve_placement( $content, $cta['location'] );
+				$rows[] = seobulkkit_blog_row( $cta_key, 'CTA Button', $detail, 'ready', $placement ? '' : 'Placement not resolved - will append at end' );
+			} else {
+				$btn       = seobulkkit_blog_button_block( $cta['text'], $cta['url'], $is_gutenberg );
+				$placement = seobulkkit_blog_resolve_placement( $content, $cta['location'] );
+				$offset    = $placement ? $placement['offset'] : strlen( $content );
+				$content   = seobulkkit_blog_insert_at( $content, $offset, $btn );
+				$content_changed = true;
+				$rows[] = seobulkkit_blog_row( $cta_key, 'CTA Button', $detail, 'applied', $placement ? '' : 'Appended at end (placement not resolved)' );
+			}
+		} elseif ( $cta['url'] !== '' && $cta['text'] === '' ) {
+			$rows[] = seobulkkit_blog_row( $cta_key, 'CTA Button', "Button URL: {$cta['url']}", 'manual', 'Button text is missing. Add a "Button Text:" line to the suggestion document.' );
+		} else {
+			$rows[] = seobulkkit_blog_row( $cta_key, 'CTA Button', '', 'noop', 'No CTA button suggested' );
+		}
+	}
+
+	// ---- CONTACT FORM ----
+	$form_key = 'form';
+	if ( in_array( $form_key, $skip ) ) {
+		$rows[] = seobulkkit_blog_row( $form_key, 'Contact Form', '', 'skipped', '' );
+	} else {
+		$form = $plan['form'];
+		$have_sc = ( $form['shortcode'] !== '' );
+		if ( $form['url'] !== '' || $have_sc ) {
+			$sc = $have_sc ? $form['shortcode'] : seobulkkit_blog_find_form_shortcode( $form['url'] );
+			if ( $sc !== '' ) {
+				$detail = "Insert form: {$sc}";
+				if ( $builder_post ) {
+					$form_manual_note = "Post uses {$builder} builder -- add form manually.";
+					$form_manual_note .= " Shortcode: {$sc}.";
+					if ( $form['location'] !== '' ) { $form_manual_note .= " Location: {$form['location']}."; }
+					$rows[] = seobulkkit_blog_row( $form_key, 'Contact Form', $detail, 'manual', $form_manual_note );
+				} elseif ( $dry ) {
+					$placement = seobulkkit_blog_resolve_placement( $content, $form['location'] );
+					$rows[] = seobulkkit_blog_row( $form_key, 'Contact Form', $detail, 'ready', $placement ? '' : 'Placement not resolved - will append at end' );
+				} else {
+					$form_html = seobulkkit_blog_form_block( $sc, $is_gutenberg );
+					$placement = seobulkkit_blog_resolve_placement( $content, $form['location'] );
+					$offset    = $placement ? $placement['offset'] : strlen( $content );
+					$content   = seobulkkit_blog_insert_at( $content, $offset, $form_html );
+					$content_changed = true;
+					$rows[] = seobulkkit_blog_row( $form_key, 'Contact Form', $detail, 'applied', $placement ? '' : 'Appended at end (placement not resolved)' );
+				}
+			} else {
+				$rows[] = seobulkkit_blog_row( $form_key, 'Contact Form', "Contact page: {$form['url']}", 'manual', 'Could not find a form shortcode on the contact page. Add "Form Shortcode: [your-shortcode]" to the suggestion document.' );
+			}
+		} else {
+			$rows[] = seobulkkit_blog_row( $form_key, 'Contact Form', '', 'noop', 'No contact form suggested' );
+		}
+	}
+
+	// ---- SCHEMAS ----
+	foreach ( $plan['schemas'] as $si => $schema_json ) {
+		$skey = 'schema_' . $si;
+		if ( in_array( $skey, $skip ) ) {
+			$rows[] = seobulkkit_blog_row( $skey, 'Structured Data', '', 'skipped', '' );
+			continue;
+		}
+		$dec    = json_decode( $schema_json, true );
+		$stype  = ( is_array( $dec ) && isset( $dec['@type'] ) ) ? $dec['@type'] : 'Unknown';
+		$detail = "Add {$stype} schema";
+		if ( ! is_array( $dec ) ) {
+			$rows[] = seobulkkit_blog_row( $skey, 'Structured Data', $detail, 'error', 'Invalid JSON in schema block' );
+			continue;
+		}
+		if ( $dry ) {
+			$rows[] = seobulkkit_blog_row( $skey, 'Structured Data', $detail, 'ready', '' );
+			continue;
+		}
+		$r = seobulkkit_blog_schema_save( $post_id, $schema_json );
+		$rows[] = seobulkkit_blog_row( $skey, 'Structured Data', $detail, $r ? 'applied' : 'error', $r ? '' : 'Failed to save schema' );
+	}
+
+	// ---- Save content ----
+	if ( $content_changed && ! $dry && $post_id ) {
+		$upd = wp_update_post( wp_slash( array( 'ID' => $post_id, 'post_content' => $content ) ), true );
+		if ( is_wp_error( $upd ) ) {
+			foreach ( $rows as &$row ) {
+				if ( in_array( $row['status'], array( 'applied' ), true ) && in_array( $row['section'], array( 'Internal Links', 'Image Alts', 'New Image', 'CTA Button', 'Contact Form' ) ) ) {
+					$row['status'] = 'error';
+					$row['msg']    = 'Post content could not be saved: ' . $upd->get_error_message();
+				}
+			}
+			unset( $row );
+		}
+	}
+
+	if ( ! $dry && $post_id ) {
+		seobulkkit_clear_page_caches();
+	}
+
+	return $result;
+}
+
+
+// ============================================================
+// BLOG OPTIMIZATION MODULE - PART 3: UI + AJAX + ADMIN PAGE
+// ============================================================
+
+/* ============================================================
+ * BLOG OPTIMIZATION: UPLOAD, AJAX, REPORT, ADMIN PAGE
+ * ============================================================ */
+
+/** Save one uploaded file to the plugin's upload subdir; returns local path or WP_Error. */
+function seobulkkit_blog_save_upload( $file ) {
+	$upload  = wp_upload_dir();
+	$subdir  = seobulkkit_upload_subdir();
+	$dir     = trailingslashit( $upload['basedir'] ) . $subdir;
+	if ( ! file_exists( $dir ) ) {
+		wp_mkdir_p( $dir );
+	}
+	$name  = sanitize_file_name( $file['name'] );
+	$ext   = strtolower( pathinfo( $name, PATHINFO_EXTENSION ) );
+	if ( $ext !== 'docx' ) {
+		return new WP_Error( 'bad_type', 'Only .docx files are accepted.' );
+	}
+	$dest = $dir . '/' . wp_unique_filename( $dir, 'blog-' . uniqid() . '.docx' );
+	if ( ! move_uploaded_file( $file['tmp_name'], $dest ) ) {
+		return new WP_Error( 'move_fail', 'Could not save the uploaded file.' );
+	}
+	return $dest;
+}
+
+/**
+ * Pair suggestion docs with content docs.
+ * Pairing strategy (in order): slug match from Blog URL vs content filename;
+ * h1_existing match vs content doc first heading; 1-to-1 if same count.
+ */
+function seobulkkit_blog_pair_docs( $suggestions, $contents ) {
+	if ( empty( $contents ) ) {
+		return $suggestions; // nothing to pair
+	}
+	$used   = array();
+	$result = $suggestions;
+
+	// Index content by slug of filename (without extension).
+	$cont_index = array();
+	foreach ( $contents as $ci => $c ) {
+		$slug = sanitize_title( pathinfo( $c['name'], PATHINFO_FILENAME ) );
+		$cont_index[ $slug ] = $ci;
+	}
+
+	foreach ( $result as $si => $s ) {
+		if ( ! empty( $s['content_file'] ) ) {
+			continue; // already paired
+		}
+		$plan = $s['plan'];
+
+		// Try: slug from Blog URL.
+		$url_slug = '';
+		if ( ! empty( $plan['url'] ) ) {
+			$url_slug = sanitize_title( basename( rtrim( wp_parse_url( $plan['url'], PHP_URL_PATH ), '/' ) ) );
+		}
+		if ( $url_slug !== '' ) {
+			foreach ( $cont_index as $slug => $ci ) {
+				if ( isset( $used[ $ci ] ) ) {
+					continue;
+				}
+				if ( $slug === $url_slug || strpos( $slug, $url_slug ) !== false || strpos( $url_slug, $slug ) !== false ) {
+					$result[ $si ]['content_name'] = $contents[ $ci ]['name'];
+					$result[ $si ]['content_file'] = $contents[ $ci ]['file'];
+					$used[ $ci ]                   = true;
+					continue 2;
+				}
+			}
+		}
+
+		// Try: h1_existing match vs content doc's first heading.
+		if ( ! empty( $plan['h1_existing'] ) ) {
+			$h1_norm = seobulkkit_blog_norm_text( $plan['h1_existing'] );
+			foreach ( $contents as $ci => $c ) {
+				if ( isset( $used[ $ci ] ) ) {
+					continue;
+				}
+				$cblocks = seobulkkit_blog_docx_blocks( $c['file'] );
+				if ( is_wp_error( $cblocks ) ) {
+					continue;
+				}
+				foreach ( $cblocks as $b ) {
+					if ( $b['type'] === 'p' && $b['style'] === 'h1' && ! empty( $b['lines'][0]['text'] ) ) {
+						$hn = seobulkkit_blog_norm_text( $b['lines'][0]['text'] );
+						similar_text( $h1_norm, $hn, $pct );
+						if ( $pct > 70 ) {
+							$result[ $si ]['content_name'] = $c['name'];
+							$result[ $si ]['content_file'] = $c['file'];
+							$used[ $ci ]                   = true;
+							continue 3;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Last resort: 1-to-1 if same count.
+	if ( count( $contents ) === count( $suggestions ) ) {
+		foreach ( $result as $si => $s ) {
+			if ( empty( $s['content_file'] ) && ! isset( $used[ $si ] ) && isset( $contents[ $si ] ) ) {
+				$result[ $si ]['content_name'] = $contents[ $si ]['name'];
+				$result[ $si ]['content_file'] = $contents[ $si ]['file'];
+			}
+		}
+	}
+	return $result;
+}
+
+/** HTML badge for a row status. */
+function seobulkkit_blog_status_badge( $status ) {
+	$map = array(
+		'ready'   => array( '#2271b1', 'Ready' ),
+		'applied' => array( '#00a32a', 'Applied' ),
+		'noop'    => array( '#72777c', 'No change' ),
+		'manual'  => array( '#d63638', 'Manual' ),
+		'error'   => array( '#d63638', 'Error' ),
+		'skipped' => array( '#a0a5aa', 'Skipped' ),
+	);
+	$e = isset( $map[ $status ] ) ? $map[ $status ] : array( '#a0a5aa', esc_html( $status ) );
+	return '<span class="seobulkkit-blog-badge" style="background:' . esc_attr( $e[0] ) . '">' . esc_html( $e[1] ) . '</span>';
+}
+
+/** Render the action table for one document. */
+function seobulkkit_blog_render_action_table( $rows, $done ) {
+	$html  = '<table class="widefat seobulkkit-blog-action-table"><thead><tr>';
+	$html .= '<th style="width:28px"></th><th>Section</th><th>What will happen</th><th>Status</th><th>Notes</th>';
+	$html .= '</tr></thead><tbody>';
+	foreach ( $rows as $row ) {
+		$key     = esc_attr( $row['key'] );
+		$status  = $row['status'];
+		$checked = ( $status === 'ready' ) ? ' checked' : '';
+		$dis     = $done ? ' disabled' : '';
+		$html   .= '<tr class="seobulkkit-blog-row seobulkkit-blog-row-' . $status . '" data-key="' . $key . '">';
+		$html   .= '<td><input type="checkbox" class="seobulkkit-blog-action-cb"' . $checked . $dis . ' data-key="' . $key . '" /></td>';
+		$html   .= '<td>' . esc_html( $row['section'] ) . '</td>';
+		$html   .= '<td>' . esc_html( $row['detail'] ) . '</td>';
+		$html   .= '<td class="seobulkkit-blog-status-cell">' . seobulkkit_blog_status_badge( $status ) . '</td>';
+		$html   .= '<td class="seobulkkit-blog-msg-cell">' . esc_html( $row['msg'] ) . '</td>';
+		$html   .= '</tr>';
+	}
+	$html .= '</tbody></table>';
+	return $html;
+}
+
+/** Render one document card. */
+function seobulkkit_blog_render_doc_card( $idx, $doc, $preview ) {
+	$fatal = ! empty( $preview['fatal'] );
+	$done  = ! empty( $doc['done'] );
+
+	$post_info = '';
+	if ( $fatal ) {
+		$post_info = '<span class="seobulkkit-blog-error">' . esc_html( $preview['fatal'] ) . '</span>';
+	} elseif ( ! empty( $preview['post_title'] ) ) {
+		$post_info = esc_html( $preview['post_title'] );
+		if ( ! empty( $preview['created'] ) ) {
+			$post_info .= ' <em>(new draft will be created)</em>';
+		}
+		if ( ! empty( $preview['edit'] ) ) {
+			$post_info .= ' &mdash; <a href="' . esc_url( $preview['edit'] ) . '" target="_blank">Edit</a>';
+		}
+		if ( ! empty( $preview['view'] ) ) {
+			$post_info .= ' | <a href="' . esc_url( $preview['view'] ) . '" target="_blank">View</a>';
+		}
+	}
+	$url_disp   = esc_html( ! empty( $doc['plan']['url'] ) ? $doc['plan']['url'] : '' );
+	$cont_disp  = ! empty( $doc['content_name'] ) ? ' &nbsp; <small>(content doc: ' . esc_html( $doc['content_name'] ) . ')</small>' : '';
+	$check_dis  = ( $fatal || $done ) ? ' disabled' : '';
+	$check_chk  = ( ! $fatal ) ? ' checked' : '';
+	$card_class = 'seobulkkit-blog-doc-card' . ( $done ? ' is-done' : '' );
+
+	$html  = '<div class="' . esc_attr( $card_class ) . '" data-idx="' . (int) $idx . '">';
+	$html .= '<div class="seobulkkit-blog-card-header">';
+	$html .= '<label><input type="checkbox" class="seobulkkit-blog-doc-cb"' . $check_chk . $check_dis . ' data-idx="' . (int) $idx . '" />';
+	$html .= ' <strong>' . esc_html( $doc['name'] ) . '</strong></label>' . $cont_disp;
+	if ( $url_disp ) {
+		$html .= '<div class="seobulkkit-blog-card-url"><small>' . $url_disp . '</small></div>';
+	}
+	if ( $post_info ) {
+		$html .= '<div class="seobulkkit-blog-card-post">' . $post_info . '</div>';
+	}
+	$html .= '</div>'; // card-header
+
+	if ( ! $fatal && ! empty( $preview['rows'] ) ) {
+		$rows = $done && ! empty( $doc['result']['rows'] ) ? $doc['result']['rows'] : $preview['rows'];
+		$html .= seobulkkit_blog_render_action_table( $rows, $done );
+	}
+	$html .= '</div>'; // doc-card
+	return $html;
+}
+
+/** AJAX: upload suggestion + content DOCX files, parse them, store job, return card HTML. */
+function seobulkkit_blog_ajax_upload() {
+	check_ajax_referer( 'seobulkkit_blog_upload', 'nonce' );
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_send_json_error( 'Permission denied.' );
+	}
+
+	$sugg_files = isset( $_FILES['suggestion_docs'] ) ? $_FILES['suggestion_docs'] : array();
+	$cont_files = isset( $_FILES['content_docs'] )    ? $_FILES['content_docs']    : array();
+
+	if ( empty( $sugg_files['name'][0] ) ) {
+		wp_send_json_error( 'Please select at least one suggestion document to upload.' );
+	}
+
+	$suggestions = array();
+	$contents    = array();
+
+	// Save suggestion docs.
+	$scount = count( $sugg_files['name'] );
+	if ( $scount > SEOBULKKIT_BLOG_MAX_DOCS ) {
+		wp_send_json_error( 'You can upload at most ' . SEOBULKKIT_BLOG_MAX_DOCS . ' suggestion documents at once.' );
+	}
+	for ( $i = 0; $i < $scount; $i++ ) {
+		if ( empty( $sugg_files['name'][ $i ] ) || $sugg_files['error'][ $i ] !== UPLOAD_ERR_OK ) {
+			continue;
+		}
+		$file = array(
+			'name'     => $sugg_files['name'][ $i ],
+			'tmp_name' => $sugg_files['tmp_name'][ $i ],
+		);
+		$path = seobulkkit_blog_save_upload( $file );
+		if ( is_wp_error( $path ) ) {
+			wp_send_json_error( esc_html( $file['name'] ) . ': ' . $path->get_error_message() );
+		}
+		$blocks = seobulkkit_blog_docx_blocks( $path );
+		if ( is_wp_error( $blocks ) ) {
+			@unlink( $path );
+			wp_send_json_error( esc_html( $file['name'] ) . ': ' . $blocks->get_error_message() );
+		}
+		$plan = seobulkkit_blog_parse_suggestions( $blocks );
+		$suggestions[] = array(
+			'name'         => $file['name'],
+			'file'         => $path,
+			'content_name' => '',
+			'content_file' => '',
+			'plan'         => $plan,
+			'done'         => false,
+			'result'       => null,
+		);
+	}
+	if ( empty( $suggestions ) ) {
+		wp_send_json_error( 'No valid suggestion documents were uploaded.' );
+	}
+
+	// Save content docs.
+	if ( ! empty( $cont_files['name'][0] ) ) {
+		$ccount = count( $cont_files['name'] );
+		for ( $i = 0; $i < $ccount; $i++ ) {
+			if ( empty( $cont_files['name'][ $i ] ) || $cont_files['error'][ $i ] !== UPLOAD_ERR_OK ) {
+				continue;
+			}
+			$file = array(
+				'name'     => $cont_files['name'][ $i ],
+				'tmp_name' => $cont_files['tmp_name'][ $i ],
+			);
+			$path = seobulkkit_blog_save_upload( $file );
+			if ( is_wp_error( $path ) ) {
+				continue; // skip bad content docs
+			}
+			$contents[] = array(
+				'name' => $file['name'],
+				'file' => $path,
+			);
+		}
+	}
+
+	// Pair.
+	$suggestions = seobulkkit_blog_pair_docs( $suggestions, $contents );
+
+	// Build previews via dry run.
+	foreach ( $suggestions as &$doc ) {
+		$doc['preview'] = seobulkkit_blog_run( $doc, array(), true );
+	}
+	unset( $doc );
+
+	// Store job.
+	$job = array(
+		'docs'   => $suggestions,
+		'report' => array(),
+		'at'     => time(),
+	);
+	update_option( SEOBULKKIT_BLOG_OPTION_KEY, $job, false );
+
+	// Build HTML response.
+	$html = '';
+	foreach ( $suggestions as $idx => $doc ) {
+		$html .= seobulkkit_blog_render_doc_card( $idx, $doc, $doc['preview'] );
+	}
+	wp_send_json_success( array( 'html' => $html, 'count' => count( $suggestions ) ) );
+}
+
+/** AJAX: process one document (live run). */
+function seobulkkit_blog_ajax_process() {
+	check_ajax_referer( 'seobulkkit_blog_process', 'nonce' );
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_send_json_error( 'Permission denied.' );
+	}
+
+	$doc_idx = isset( $_POST['doc_idx'] ) ? (int) $_POST['doc_idx'] : -1;
+	$skip    = isset( $_POST['skip'] ) && is_array( $_POST['skip'] ) ? array_map( 'sanitize_key', $_POST['skip'] ) : array();
+
+	$job = get_option( SEOBULKKIT_BLOG_OPTION_KEY );
+	if ( ! is_array( $job ) || ! isset( $job['docs'][ $doc_idx ] ) ) {
+		wp_send_json_error( 'No active job or invalid document index.' );
+	}
+
+	$doc    = $job['docs'][ $doc_idx ];
+	$result = seobulkkit_blog_run( $doc, $skip, false );
+
+	$job['docs'][ $doc_idx ]['done']   = true;
+	$job['docs'][ $doc_idx ]['result'] = $result;
+
+	// Append to report.
+	foreach ( $result['rows'] as $row ) {
+		$job['report'][] = array(
+			'doc'       => $doc['name'],
+			'url'       => ! empty( $doc['plan']['url'] ) ? $doc['plan']['url'] : '',
+			'post_id'   => $result['post_id'],
+			'post_title'=> $result['post_title'],
+			'section'   => $row['section'],
+			'action'    => $row['detail'],
+			'status'    => $row['status'],
+			'notes'     => $row['msg'],
+			'edit'      => ! empty( $result['edit'] ) ? $result['edit'] : '',
+		);
+	}
+	update_option( SEOBULKKIT_BLOG_OPTION_KEY, $job, false );
+
+	wp_send_json_success( array(
+		'rows'       => $result['rows'],
+		'post_id'    => $result['post_id'],
+		'post_title' => $result['post_title'],
+		'edit'       => $result['edit'],
+		'view'       => $result['view'],
+		'fatal'      => $result['fatal'],
+	) );
+}
+
+/** Download the report CSV. */
+function seobulkkit_blog_download_report() {
+	if ( ! current_user_can( 'manage_options' ) || ! check_admin_referer( 'seobulkkit_blog_report' ) ) {
+		wp_die( 'Permission denied.' );
+	}
+	$job = get_option( SEOBULKKIT_BLOG_OPTION_KEY );
+	if ( ! is_array( $job ) ) {
+		wp_die( 'No report available.' );
+	}
+	$filename = 'blog-optimization-report-' . gmdate( 'Y-m-d-H-i' ) . '.csv';
+	header( 'Content-Type: text/csv; charset=utf-8' );
+	header( 'Content-Disposition: attachment; filename="' . $filename . '"' );
+	$out = fopen( 'php://output', 'w' );
+	fputcsv( $out, array( 'Document', 'Blog URL', 'Post ID', 'Post Title', 'Section', 'Action', 'Status', 'Notes', 'Edit Link' ) );
+	foreach ( $job['report'] as $r ) {
+		fputcsv( $out, array(
+			$r['doc'],
+			$r['url'],
+			$r['post_id'],
+			$r['post_title'],
+			$r['section'],
+			$r['action'],
+			$r['status'],
+			$r['notes'],
+			$r['edit'],
+		) );
+	}
+	fclose( $out );
+	exit;
+}
+
+/** Reset: delete job option and uploaded files. */
+function seobulkkit_blog_reset() {
+	if ( ! current_user_can( 'manage_options' ) || ! check_admin_referer( 'seobulkkit_blog_reset' ) ) {
+		wp_die( 'Permission denied.' );
+	}
+	$job = get_option( SEOBULKKIT_BLOG_OPTION_KEY );
+	if ( is_array( $job ) && ! empty( $job['docs'] ) ) {
+		foreach ( $job['docs'] as $doc ) {
+			if ( ! empty( $doc['file'] ) && file_exists( $doc['file'] ) ) {
+				@unlink( $doc['file'] );
+			}
+			if ( ! empty( $doc['content_file'] ) && file_exists( $doc['content_file'] ) ) {
+				@unlink( $doc['content_file'] );
+			}
+		}
+	}
+	delete_option( SEOBULKKIT_BLOG_OPTION_KEY );
+	wp_safe_redirect( admin_url( 'admin.php?page=bulkseokit-tools&tab=blog' ) );
+	exit;
+}
+
+/** Download a sample Blog Optimization Suggestion DOCX in the recommended format. */
+function seobulkkit_blog_sample_docx() {
+	if ( ! current_user_can( 'manage_options' ) || ! check_admin_referer( 'seobulkkit_sample' ) ) {
+		wp_die( 'Permission denied.' );
+	}
+	$paragraphs = array(
+		array( array( 't' => 'Blog Optimization Suggestions', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Blog URL: https://www.yoursite.com/your-post-slug/', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => '***********************************************', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Additional Suggestions-', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Category-', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Existing Category: Missing!', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Suggested Category: Health & Wellness', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Tag Suggestions (Provide Keywords Based): natural health, herbal remedies, wellness tips', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Read More Suggestions: Add Previous / Next post links (or a related posts block) below the article.', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => '***********************************************', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Meta Suggestions-', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Existing Title: Old Title Here', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Suggested Title: New Optimized Title | Your Site', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Existing Meta Description: Old description.', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Suggested Meta Description: New compelling description under 160 characters.', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Heading Tags-H1 Existing: Current H1 Text', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Suggested H1: Improved H1 Text Here', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => '***********************************************', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Suggested Call to Action Button-', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Button Text: Shop Now', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Reference URL: https://www.yoursite.com/target-page/', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Screenshot:', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Call to Action Button Location: End of post, after the last paragraph.', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Suggested Contact Us Form-', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Add this Contact Us form on the page. You will find the form on the Contact page from there you can get the code and add it.', 'b' => false, 'href' => '' ) ),
+		array( array( 't' => 'Screenshot:', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'URL: https://www.yoursite.com/contact/', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Contact us placement suggestion: Near the end of the post, below the main content.', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => '********************************************', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Internal Linking Suggestion:', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Find With: Many people look for natural alternatives when seeking relief.', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Replace With: ', 'b' => true, 'href' => '' ),
+		       array( 't' => 'Many people look for ', 'b' => true, 'href' => '' ),
+		       array( 't' => 'natural alternatives', 'b' => true, 'href' => 'https://www.yoursite.com/natural-alternatives/' ),
+		       array( 't' => ' when seeking relief.', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => '*******************************************', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Image Optimization Suggestions-', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Featured Image Suggestion: Already Given!', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Image URL:', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'https://www.yoursite.com/wp-content/uploads/new-body-image.jpg', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Suggested Image Alt: descriptive alt text for the new image', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Suggested Title Attribute: title attribute for the new image', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Clickable Button: Create a clickable button below the image with the text "Shop Now" and link it with this page-Link: https://www.yoursite.com/target-page/', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Placement Suggestion: Within the article body, after the second heading.', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Featured Image-', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Image URL:', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'https://www.yoursite.com/wp-content/uploads/featured.jpg', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Existing Alt Text: old alt text', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Suggested Alt Text: descriptive alt text for featured image', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Content Image 1-', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Image URL:', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'https://www.yoursite.com/wp-content/uploads/content-image.jpg', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Existing Alt Text: Missing!', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Suggested Alt Text: descriptive alt for content image', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'No images found inside the post.', 'b' => false, 'href' => '' ) ),
+		array( array( 't' => '********************************************', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Structured Data:', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => 'Start', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => '<script type="application/ld+json">', 'b' => false, 'href' => '' ) ),
+		array( array( 't' => '{', 'b' => false, 'href' => '' ) ),
+		array( array( 't' => '  "@context": "https://schema.org",', 'b' => false, 'href' => '' ) ),
+		array( array( 't' => '  "@type": "BlogPosting",', 'b' => false, 'href' => '' ) ),
+		array( array( 't' => '  "headline": "Your Post Title",', 'b' => false, 'href' => '' ) ),
+		array( array( 't' => '  "url": "https://www.yoursite.com/your-post-slug/"', 'b' => false, 'href' => '' ) ),
+		array( array( 't' => '}', 'b' => false, 'href' => '' ) ),
+		array( array( 't' => '</script>', 'b' => false, 'href' => '' ) ),
+		array( array( 't' => 'End', 'b' => true, 'href' => '' ) ),
+		array( array( 't' => "FAQ's Schema: No FAQ section found on the page.", 'b' => true, 'href' => '' ) ),
+	);
+	seobulkkit_send_sample_docx( $paragraphs, 'blog-optimization-sample.docx' );
+}
+
+/** Render the Blog Optimization admin page. */
+function seobulkkit_blog_render_admin_page() {
+	$job          = get_option( SEOBULKKIT_BLOG_OPTION_KEY );
+	$has_job      = is_array( $job ) && ! empty( $job['docs'] );
+	$all_done     = $has_job && ! in_array( false, array_column( $job['docs'], 'done' ), true );
+	$has_report   = $has_job && ! empty( $job['report'] );
+	$upload_nonce = wp_create_nonce( 'seobulkkit_blog_upload' );
+	$process_nonce = wp_create_nonce( 'seobulkkit_blog_process' );
+
+	echo '<div class="wrap seobulkkit-blog-wrap">';
+	echo '<h2>Blog Optimization</h2>';
+	echo '<p>Upload Blog Optimization Suggestion <code>.docx</code> files and optionally paired content documents. The plugin will preview every change before you apply it.</p>';
+
+	// Upload form (shown unless a job is in progress and not all done).
+	if ( ! $has_job || $all_done ) {
+		echo '<div id="seobulkkit-blog-upload-wrap">';
+		echo '<form id="seobulkkit-blog-upload-form" method="post" enctype="multipart/form-data">';
+		echo '<input type="hidden" name="nonce" value="' . esc_attr( $upload_nonce ) . '" />';
+		echo '<table class="form-table"><tbody>';
+		echo '<tr><th scope="row"><label for="seobulkkit-blog-sugg">Suggestion Documents <span class="description">(required)</span></label></th>';
+		echo '<td><input type="file" id="seobulkkit-blog-sugg" name="suggestion_docs[]" multiple accept=".docx" required />';
+		echo '<p class="description">Select one or more <code>.docx</code> files prepared from the Blog Optimization Suggestions format. <a href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_sample_blog_docx' ), 'seobulkkit_sample' ) ) . '">Download sample format</a>.</p></td></tr>';
+		echo '<tr><th scope="row"><label for="seobulkkit-blog-cont">Content Documents <span class="description">(optional)</span></label></th>';
+		echo '<td><input type="file" id="seobulkkit-blog-cont" name="content_docs[]" multiple accept=".docx" />';
+		echo '<p class="description">For posts that are not yet published, upload the content <code>.docx</code> file(s). A new Draft will be created automatically.</p></td></tr>';
+		echo '</tbody></table>';
+		echo '<p><button type="submit" id="seobulkkit-blog-upload-btn" class="button button-primary">Upload &amp; Preview</button>';
+		echo ' <span id="seobulkkit-blog-upload-spinner" class="spinner" style="visibility:hidden;float:none;vertical-align:middle"></span></p>';
+		echo '</form>';
+		echo '<div id="seobulkkit-blog-upload-error" class="notice notice-error" style="display:none"><p></p></div>';
+		echo '</div>';
+	}
+
+	// Doc cards.
+	echo '<div id="seobulkkit-blog-docs-wrap">';
+	if ( $has_job ) {
+		foreach ( $job['docs'] as $idx => $doc ) {
+			$preview = $doc['preview'];
+			echo seobulkkit_blog_render_doc_card( $idx, $doc, $preview );
+		}
+	}
+	echo '</div>';
+
+	// Action bar.
+	echo '<div id="seobulkkit-blog-action-bar"' . ( $has_job && ! $all_done ? '' : ' style="display:none"' ) . '>';
+	echo '<hr />';
+	echo '<label style="margin-right:16px"><input type="checkbox" id="seobulkkit-blog-sel-all" checked /> Select all documents</label>';
+	echo '<button id="seobulkkit-blog-apply-btn" class="button button-primary">Apply Selected Documents</button>';
+	echo ' <span id="seobulkkit-blog-apply-spinner" class="spinner" style="visibility:hidden;float:none;vertical-align:middle"></span>';
+	echo '</div>';
+
+	// Post-run action bar.
+	echo '<div id="seobulkkit-blog-done-bar"' . ( $all_done ? '' : ' style="display:none"' ) . '>';
+	echo '<hr />';
+	if ( $has_report ) {
+		$rurl = wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_blog_report' ), 'seobulkkit_blog_report' );
+		echo '<a href="' . esc_url( $rurl ) . '" class="button button-secondary">Download Report (CSV)</a> &nbsp; ';
+	}
+	$reset_url = wp_nonce_url( admin_url( 'admin-post.php?action=seobulkkit_blog_reset' ), 'seobulkkit_blog_reset' );
+	echo '<a href="' . esc_url( $reset_url ) . '" class="button button-secondary" id="seobulkkit-blog-reset-btn" onclick="return confirm(\'Reset and start a new upload?\');">Reset / New Upload</a>';
+	echo '</div>';
+
+	echo '</div>'; // .wrap
+
+	// Inline styles and JS.
+	?>
+	<style>
+	.seobulkkit-blog-doc-card{background:#fff;border:1px solid #c3c4c7;border-radius:3px;margin:16px 0;padding:0;}
+	.seobulkkit-blog-card-header{padding:12px 16px;border-bottom:1px solid #f0f0f1;}
+	.seobulkkit-blog-card-url{color:#50575e;margin-top:4px;}
+	.seobulkkit-blog-card-post{margin-top:4px;}
+	.seobulkkit-blog-action-table{margin:0!important;border:none!important;}
+	.seobulkkit-blog-action-table th,.seobulkkit-blog-action-table td{padding:7px 10px!important;}
+	.seobulkkit-blog-row-noop td,.seobulkkit-blog-row-skipped td{opacity:.65;}
+	.seobulkkit-blog-badge{display:inline-block;padding:2px 8px;border-radius:3px;color:#fff;font-size:11px;font-weight:600;}
+	.seobulkkit-blog-error{color:#d63638;}
+	.is-done .seobulkkit-blog-card-header{background:#f6f7f7;}
+	#seobulkkit-blog-action-bar,#seobulkkit-blog-done-bar{padding:8px 0;}
+	</style>
+	<script>
+	(function($){
+		var UPLOAD_NONCE  = <?php echo wp_json_encode( $upload_nonce ); ?>;
+		var PROCESS_NONCE = <?php echo wp_json_encode( $process_nonce ); ?>;
+		var AJAXURL       = <?php echo wp_json_encode( admin_url( 'admin-ajax.php' ) ); ?>;
+
+		// Upload form.
+		$('#seobulkkit-blog-upload-form').on('submit', function(e){
+			e.preventDefault();
+			var fd = new FormData(this);
+			fd.set('action', 'seobulkkit_blog_upload');
+			$('#seobulkkit-blog-upload-btn').prop('disabled', true);
+			$('#seobulkkit-blog-upload-spinner').css('visibility','visible');
+			$('#seobulkkit-blog-upload-error').hide();
+			$.ajax({url: AJAXURL, type:'POST', data:fd, processData:false, contentType:false,
+				success: function(res){
+					if(!res.success){
+						$('#seobulkkit-blog-upload-error p').text(res.data||'Upload failed.');
+						$('#seobulkkit-blog-upload-error').show();
+					} else {
+						$('#seobulkkit-blog-docs-wrap').html(res.data.html);
+						$('#seobulkkit-blog-action-bar').show();
+						$('#seobulkkit-blog-upload-wrap').hide();
+					}
+				},
+				error: function(){
+					$('#seobulkkit-blog-upload-error p').text('Server error during upload.');
+					$('#seobulkkit-blog-upload-error').show();
+				},
+				complete: function(){
+					$('#seobulkkit-blog-upload-btn').prop('disabled',false);
+					$('#seobulkkit-blog-upload-spinner').css('visibility','hidden');
+				}
+			});
+		});
+
+		// Select all toggle.
+		$(document).on('change','#seobulkkit-blog-sel-all', function(){
+			$('.seobulkkit-blog-doc-cb:not(:disabled)').prop('checked', this.checked);
+		});
+
+		// Apply selected.
+		$('#seobulkkit-blog-apply-btn').on('click', function(){
+			var btn = $(this);
+			var docs = [];
+			$('.seobulkkit-blog-doc-cb:checked:not(:disabled)').each(function(){
+				docs.push(parseInt($(this).data('idx'), 10));
+			});
+			if(!docs.length){ alert('No documents selected.'); return; }
+			btn.prop('disabled', true);
+			$('#seobulkkit-blog-apply-spinner').css('visibility','visible');
+			processNext(docs, 0);
+		});
+
+		function processNext(docs, i){
+			if(i >= docs.length){
+				$('#seobulkkit-blog-apply-btn').prop('disabled', false);
+				$('#seobulkkit-blog-apply-spinner').css('visibility','hidden');
+				$('#seobulkkit-blog-action-bar').hide();
+				$('#seobulkkit-blog-done-bar').show();
+				return;
+			}
+			var idx = docs[i];
+			var card = $('.seobulkkit-blog-doc-card[data-idx="'+idx+'"]');
+			// Collect skipped keys from unchecked checkboxes in this card.
+			var skip = [];
+			card.find('.seobulkkit-blog-action-cb:not(:checked)').each(function(){
+				skip.push($(this).data('key'));
+			});
+			card.find('.seobulkkit-blog-action-cb,.seobulkkit-blog-doc-cb').prop('disabled', true);
+			$.post(AJAXURL, {
+				action: 'seobulkkit_blog_process',
+				nonce: PROCESS_NONCE,
+				doc_idx: idx,
+				skip: skip
+			}, function(res){
+				if(res.success){
+					updateCardRows(card, res.data.rows);
+					if(res.data.edit){
+						var ph = card.find('.seobulkkit-blog-card-post');
+						if(!ph.find('a').length){
+							ph.append(' &mdash; <a href="'+res.data.edit+'" target="_blank">Edit</a>');
+						}
+					}
+					card.addClass('is-done');
+				} else {
+					card.find('.seobulkkit-blog-card-header').append(
+						'<div class="notice notice-error inline" style="margin:8px 0"><p>'+
+						$('<span/>').text(res.data||'Processing failed.').html()+'</p></div>'
+					);
+				}
+			}).fail(function(){
+				card.find('.seobulkkit-blog-card-header').append(
+					'<div class="notice notice-error inline" style="margin:8px 0"><p>Server error.</p></div>'
+				);
+			}).always(function(){
+				processNext(docs, i+1);
+			});
+		}
+
+		function updateCardRows(card, rows){
+			var statusColors = {
+				ready:'#2271b1', applied:'#00a32a', noop:'#72777c',
+				manual:'#d63638', error:'#d63638', skipped:'#a0a5aa'
+			};
+			var statusLabels = {
+				ready:'Ready', applied:'Applied', noop:'No change',
+				manual:'Manual', error:'Error', skipped:'Skipped'
+			};
+			$.each(rows, function(i, row){
+				var tr = card.find('.seobulkkit-blog-row[data-key="'+row.key+'"]');
+				if(!tr.length) return;
+				var color = statusColors[row.status] || '#a0a5aa';
+				var label = statusLabels[row.status] || row.status;
+				tr.find('.seobulkkit-blog-status-cell').html(
+					'<span class="seobulkkit-blog-badge" style="background:'+color+'">'+label+'</span>'
+				);
+				tr.find('.seobulkkit-blog-msg-cell').text(row.msg || '');
+				tr.removeClass('seobulkkit-blog-row-ready seobulkkit-blog-row-noop seobulkkit-blog-row-manual seobulkkit-blog-row-error seobulkkit-blog-row-skipped seobulkkit-blog-row-applied')
+				  .addClass('seobulkkit-blog-row-'+row.status);
+			});
+		}
+	})(jQuery);
+	</script>
+	<?php
+}
+
+/** Register hooks for the Blog Optimization tool. */
+function seobulkkit_blog_register_hooks() {
+	add_action( 'wp_ajax_seobulkkit_blog_upload',  'seobulkkit_blog_ajax_upload' );
+	add_action( 'wp_ajax_seobulkkit_blog_process', 'seobulkkit_blog_ajax_process' );
+	add_action( 'admin_post_seobulkkit_blog_report', 'seobulkkit_blog_download_report' );
+	add_action( 'admin_post_seobulkkit_blog_reset',  'seobulkkit_blog_reset' );
+	add_action( 'admin_post_seobulkkit_sample_blog_docx', 'seobulkkit_blog_sample_docx' );
+}
+add_action( 'init', 'seobulkkit_blog_register_hooks' );
+
