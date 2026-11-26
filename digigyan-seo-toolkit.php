@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Eleven SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, performance (minify, browser caching, GZIP), and blog optimization via DOCX upload.
- * Version:     1.9.1
+ * Version:     1.9.2
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.9.1' );
+define( 'SEOBULKKIT_VERSION', '1.9.2' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -4099,17 +4099,24 @@ function seobulkkit_lnk_elementor_one( $post_id, $old_url, $action, $new_url, &$
 			$val = seobulkkit_lnk_raw_swap( $r->meta_value, $old_url, $action, $new_url, $c );
 
 			// Elementor ignores the "url" field when rendering images — it looks up
-			// the attachment by "id". After replacing the URL string, also swap the
-			// numeric attachment ID so Elementor actually fetches the new image.
-			if ( $action === 'replace' && $new_url !== '' && $c > 0 ) {
+			// the attachment by "id". Swap the ID regardless of whether the URL was
+			// matched: the stored URL may be a size variant (-scaled, -300x200, etc.)
+			// that raw_swap didn't match, but the ID in the JSON is always the original
+			// attachment ID, so an ID swap alone is sufficient for Elementor to show
+			// the new image.
+			if ( $action === 'replace' && $new_url !== '' ) {
 				$old_att_id = seobulkkit_lnk_attachment_id_from_url( $old_url );
 				$new_att_id = seobulkkit_lnk_attachment_id_from_url( $new_url );
 				if ( $old_att_id && $new_att_id && $old_att_id !== $new_att_id ) {
+					$before_id = $val;
 					$val = str_replace(
 						array( '"id":' . $old_att_id, '"id": ' . $old_att_id ),
 						array( '"id":' . $new_att_id, '"id": ' . $new_att_id ),
 						$val
 					);
+					if ( $c === 0 && $val !== $before_id ) {
+						$c++; // ID-only swap counts as a change when URL was not matched
+					}
 				}
 			}
 
@@ -4162,7 +4169,7 @@ function seobulkkit_lnk_log_change( $location, $post_id, $count, $title_override
  * 5e. HELPERS: paginated sitewide post-ID query + single-post processor
  *     Used by Link Replace and Media Replace batch handlers.
  * ============================================================ */
-function seobulkkit_lnk_sitewide_query_ids( $old_url ) {
+function seobulkkit_lnk_sitewide_query_ids( $old_url, $old_id = 0 ) {
 	global $wpdb;
 	$seed = seobulkkit_lnk_like_seed( $old_url );
 	if ( $seed === '' ) {
@@ -4215,6 +4222,38 @@ function seobulkkit_lnk_sitewide_query_ids( $old_url ) {
 			)
 		) );
 		$el_ids = array_unique( array_merge( $el_ids, $xids ) );
+	}
+
+	// Fallback: search by filename only — catches -scaled variants, thumbnail sizes, and
+	// hosts where JSON-escaped LIKE fails. Runs in addition to path/escaped searches above.
+	$filename = basename( $old_url );
+	if ( $filename !== '' ) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch; caching returns stale results.
+		$fname_ids = array_map( 'intval', (array) $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT post_id FROM {$wpdb->postmeta}
+				 WHERE meta_key IN ('_elementor_data','_elementor_page_settings')
+				 AND meta_value LIKE %s",
+				'%' . $wpdb->esc_like( $filename ) . '%'
+			)
+		) );
+		$el_ids = array_unique( array_merge( $el_ids, $fname_ids ) );
+	}
+	// Fallback: search by attachment ID pattern — finds the image even when the stored URL
+	// is a size variant (e.g. P1577372-scaled.webp) that doesn't match the original filename.
+	if ( $old_id > 0 ) {
+		foreach ( array( '"id":' . $old_id, '"id": ' . $old_id ) as $id_pat ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- bulk batch; caching returns stale results.
+			$id_ids = array_map( 'intval', (array) $wpdb->get_col(
+				$wpdb->prepare(
+					"SELECT DISTINCT post_id FROM {$wpdb->postmeta}
+					 WHERE meta_key IN ('_elementor_data','_elementor_page_settings')
+					 AND meta_value LIKE %s",
+					'%' . $wpdb->esc_like( $id_pat ) . '%'
+				)
+			) );
+			$el_ids = array_unique( array_merge( $el_ids, $id_ids ) );
+		}
 	}
 
 	return array_unique( array_merge( $content_ids, $el_ids ) );
@@ -11235,7 +11274,7 @@ add_action( 'wp_ajax_' . SEOBULKKIT_MEDIA_AJAX_ACTION, function () {
 
 		if ( ! $preview ) {
 			// Paginated: query post IDs containing the URL and defer content/Elementor to chunks.
-			$sw_ids = seobulkkit_lnk_sitewide_query_ids( $old_url );
+			$sw_ids = seobulkkit_lnk_sitewide_query_ids( $old_url, $old_id );
 			if ( empty( $sw_ids ) ) {
 				// No posts in content/Elementor; run postmeta + options immediately.
 				seobulkkit_lnk_sitewide_postmeta( $old_url, $new_url, $url_changed );
