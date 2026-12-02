@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Eleven SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, performance (minify, browser caching, GZIP), and blog optimization via DOCX upload.
- * Version:     1.9.3
+ * Version:     1.9.4
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.9.3' );
+define( 'SEOBULKKIT_VERSION', '1.9.4' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -5590,8 +5590,11 @@ function seobulkkit_anchor_process_html( $html, $current_anchor, $current_url, $
 
 /* ============================================================
  * HELPER: process one post's Elementor data for anchor fixer.
- * Applies seobulkkit_anchor_process_html() to raw _elementor_data
- * and _elementor_page_settings meta values.
+ * Elementor stores HTML in JSON (quotes are \" in the raw string),
+ * so we JSON-decode, walk every string value that contains <a>,
+ * apply seobulkkit_anchor_process_html() on the decoded HTML,
+ * then re-encode. Falls back to raw-string replacement for any
+ * meta value that is not valid JSON.
  * ============================================================ */
 function seobulkkit_anchor_elementor_one( $post_id, $current_anchor, $current_url, $new_anchor, $new_url, $action, &$count ) {
 	global $wpdb;
@@ -5611,9 +5614,29 @@ function seobulkkit_anchor_elementor_one( $post_id, $current_anchor, $current_ur
 			if ( ! is_string( $r->meta_value ) || $r->meta_value === '' ) {
 				continue;
 			}
+
+			// Try JSON-decode path first (Elementor stores HTML inside JSON
+			// with \" for quotes and \/ for slashes, so the raw string regex
+			// cannot match href attributes correctly).
+			$decoded = json_decode( $r->meta_value, true );
+			if ( is_array( $decoded ) ) {
+				$el_changed = 0;
+				seobulkkit_anchor_walk_el_data( $decoded, $current_anchor, $current_url, $new_anchor, $new_url, $action, $el_changed );
+				if ( $el_changed > 0 ) {
+					$new_meta = wp_json_encode( $decoded );
+					if ( $new_meta !== false ) {
+						// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+						$wpdb->update( $wpdb->postmeta, array( 'meta_value' => $new_meta ), array( 'meta_id' => $r->meta_id ), array( '%s' ), array( '%d' ) );
+						$changed += $el_changed;
+					}
+				}
+				continue;
+			}
+
+			// Fallback: raw string replacement (non-JSON postmeta).
 			$result = seobulkkit_anchor_process_html( $r->meta_value, $current_anchor, $current_url, $new_anchor, $new_url, $action );
 			if ( $result['changed'] > 0 && $result['html'] !== $r->meta_value ) {
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- single-row update keyed by meta_id (primary key); not a meta_value lookup.
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 				$wpdb->update( $wpdb->postmeta, array( 'meta_value' => $result['html'] ), array( 'meta_id' => $r->meta_id ), array( '%s' ), array( '%d' ) );
 				$changed += $result['changed'];
 			}
@@ -5625,6 +5648,28 @@ function seobulkkit_anchor_elementor_one( $post_id, $current_anchor, $current_ur
 		clean_post_cache( $post_id );
 		$count += $changed;
 		seobulkkit_anchor_log_change( 'Elementor', $post_id, $changed );
+	}
+}
+
+/* ============================================================
+ * HELPER: recursively walk decoded Elementor data, applying
+ * seobulkkit_anchor_process_html() to any string value that
+ * contains an <a> tag (decoded HTML, not raw JSON).
+ * ============================================================ */
+function seobulkkit_anchor_walk_el_data( &$node, $current_anchor, $current_url, $new_anchor, $new_url, $action, &$changed ) {
+	if ( is_array( $node ) ) {
+		foreach ( $node as &$value ) {
+			if ( is_string( $value ) && stripos( $value, '<a ' ) !== false ) {
+				$result = seobulkkit_anchor_process_html( $value, $current_anchor, $current_url, $new_anchor, $new_url, $action );
+				if ( $result['changed'] > 0 ) {
+					$value    = $result['html'];
+					$changed += $result['changed'];
+				}
+			} elseif ( is_array( $value ) ) {
+				seobulkkit_anchor_walk_el_data( $value, $current_anchor, $current_url, $new_anchor, $new_url, $action, $changed );
+			}
+		}
+		unset( $value );
 	}
 }
 

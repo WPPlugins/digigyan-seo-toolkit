@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, schema, bulk-edit, meta, alt-text
 Requires at least: 5.6
 Tested up to: 7.2
-Stable tag: 1.9.3
+Stable tag: 1.9.4
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -137,6 +137,9 @@ Yes. It swaps the attachment ID in both _thumbnail_id (featured image) and _prod
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.9.4 =
+* Fix: Anchor Text Fixer now correctly finds and updates links inside Elementor pages. Previously, the tool updated `post_content` (which Elementor ignores) but left `_elementor_data` unchanged, so the live page showed no change. The Elementor handler now JSON-decodes the meta value, walks the structure, applies the replacement on the actual HTML strings inside widget settings, and re-encodes. Links inside any Elementor widget (text editor, accordion, etc.) are now properly updated.
 
 = 1.9.3 =
 * Fix: "Network error" in all bulk tools when the job finishes on a site with an active cache plugin (WP Fastest Cache, WP Rocket, W3 Total Cache, LiteSpeed Cache, Autoptimize, WP Super Cache). Cache plugin code that printed debug output or PHP notices during cache-clearing caused the AJAX JSON response to be corrupted. The cache-clearing function now runs inside an output buffer and swallows any exception, so stray output is always discarded before the JSON is sent.
