@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, schema, bulk-edit, meta, alt-text
 Requires at least: 5.6
 Tested up to: 7.2
-Stable tag: 1.9.2
+Stable tag: 1.9.3
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -137,6 +137,15 @@ Yes. It swaps the attachment ID in both _thumbnail_id (featured image) and _prod
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.9.3 =
+* Fix: "Network error" in all bulk tools when the job finishes on a site with an active cache plugin (WP Fastest Cache, WP Rocket, W3 Total Cache, LiteSpeed Cache, Autoptimize, WP Super Cache). Cache plugin code that printed debug output or PHP notices during cache-clearing caused the AJAX JSON response to be corrupted. The cache-clearing function now runs inside an output buffer and swallows any exception, so stray output is always discarded before the JSON is sent.
+
+= 1.9.2 =
+* Fix: Media Replace now finds and replaces images stored in Elementor sections even when the stored URL is a size variant (e.g. -scaled) or the image was inserted by ID. Added filename-stem search and attachment-ID search as fallbacks; ID swap now runs for all replace actions regardless of URL match.
+
+= 1.9.1 =
+* Updated: Tested up to WordPress 7.2.
 
 = 1.9.0 =
 * New: Blog Optimization tab -- upload one or more Blog Optimization Suggestion DOCX files; the plugin parses each document, shows a per-document preview of every planned change with per-action checkboxes, and applies the selected actions sequentially. Automates category/tag assignment, SEO meta title and description, H1 rename, internal link insertion, image alt text, new image sideload and placement, CTA button insertion, contact form shortcode insertion, and JSON-LD schema. A downloadable CSV report is generated after each run. Supports Yoast, Rank Math, AIOSEO, Elementor, and standard Gutenberg/classic post content.

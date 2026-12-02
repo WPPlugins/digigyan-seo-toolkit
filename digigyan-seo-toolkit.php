@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Eleven SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, performance (minify, browser caching, GZIP), and blog optimization via DOCX upload.
- * Version:     1.9.2
+ * Version:     1.9.3
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.9.2' );
+define( 'SEOBULKKIT_VERSION', '1.9.3' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -1356,34 +1356,41 @@ function seobulkkit_normalize_yoast_vars( $value ) {
  * Called once when a batch job finishes (done: true).
  */
 function seobulkkit_clear_page_caches() {
-    // WP Rocket
-    if ( function_exists( 'rocket_clean_domain' ) ) {
-        rocket_clean_domain();
-    }
-    if ( function_exists( 'rocket_clean_minify' ) ) {
-        rocket_clean_minify();
-    }
-    // WP Fastest Cache
-    if ( class_exists( 'WpFastestCache' ) ) {
-        $wpfc = new WpFastestCache();
-        $wpfc->deleteCache();
-    }
-    // W3 Total Cache
-    if ( function_exists( 'w3tc_flush_all' ) ) {
-        w3tc_flush_all();
-    }
-    // WP Super Cache
-    if ( function_exists( 'wp_cache_clear_cache' ) ) {
-        wp_cache_clear_cache();
-    }
-    // LiteSpeed Cache
-    if ( class_exists( 'LiteSpeed_Cache_API' ) && method_exists( 'LiteSpeed_Cache_API', 'purge_all' ) ) {
-        LiteSpeed_Cache_API::purge_all();
-    }
-    // Autoptimize
-    if ( class_exists( 'autoptimizeCache' ) && method_exists( 'autoptimizeCache', 'clearall' ) ) {
-        autoptimizeCache::clearall();
-    }
+	// Buffer any output from cache plugins so it does not corrupt the AJAX JSON response.
+	ob_start();
+	try {
+		// WP Rocket
+		if ( function_exists( 'rocket_clean_domain' ) ) {
+			rocket_clean_domain();
+		}
+		if ( function_exists( 'rocket_clean_minify' ) ) {
+			rocket_clean_minify();
+		}
+		// WP Fastest Cache
+		if ( class_exists( 'WpFastestCache' ) ) {
+			$wpfc = new WpFastestCache();
+			$wpfc->deleteCache();
+		}
+		// W3 Total Cache
+		if ( function_exists( 'w3tc_flush_all' ) ) {
+			w3tc_flush_all();
+		}
+		// WP Super Cache
+		if ( function_exists( 'wp_cache_clear_cache' ) ) {
+			wp_cache_clear_cache();
+		}
+		// LiteSpeed Cache
+		if ( class_exists( 'LiteSpeed_Cache_API' ) && method_exists( 'LiteSpeed_Cache_API', 'purge_all' ) ) {
+			LiteSpeed_Cache_API::purge_all();
+		}
+		// Autoptimize
+		if ( class_exists( 'autoptimizeCache' ) && method_exists( 'autoptimizeCache', 'clearall' ) ) {
+			autoptimizeCache::clearall();
+		}
+	} catch ( \Throwable $e ) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch -- swallow cache-plugin exceptions
+		// Cache clearing is best-effort; never let it break the AJAX response.
+	}
+	ob_end_clean();
 }
 
 /**
