@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Eleven SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, performance (minify, browser caching, GZIP), and blog optimization via DOCX upload.
- * Version:     1.9.4
+ * Version:     1.9.5
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.9.4' );
+define( 'SEOBULKKIT_VERSION', '1.9.5' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -5562,19 +5562,26 @@ function seobulkkit_anchor_process_html( $html, $current_anchor, $current_url, $
 			}
 
 			// Replace visible text.
+			// Strategy: pad $inner with sentinel '>' and '<' so every text node
+			// (including ones that start immediately after '>' or end immediately
+			// before '<') is always framed by '>' ... '<' and matched uniformly.
+			// This avoids the lookbehind/lookahead edge-case that left residue
+			// characters when the anchor text was wrapped in <b> or <strong>.
 			if ( in_array( $action, array( 'update_text', 'update_both' ), true ) && $new_anchor !== '' ) {
 				$replaced    = false;
-				$final_inner = preg_replace_callback(
-					'/(?<![<>])([^<>]+)(?![<>])/u',
+				$padded      = '>' . $inner . '<';
+				$padded      = preg_replace_callback(
+					'/>([^<]*)</s',
 					function ( $tm ) use ( $new_anchor, &$replaced ) {
-						if ( ! $replaced ) {
+						if ( ! $replaced && trim( $tm[1] ) !== '' ) {
 							$replaced = true;
-							return esc_html( $new_anchor );
+							return '>' . esc_html( $new_anchor ) . '<';
 						}
-						return $tm[1];
+						return $tm[0];
 					},
-					$inner
+					$padded
 				);
+				$final_inner = substr( $padded, 1, -1 );
 				if ( wp_strip_all_tags( $final_inner ) === '' ) {
 					$final_inner = esc_html( $new_anchor );
 				}

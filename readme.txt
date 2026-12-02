@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, schema, bulk-edit, meta, alt-text
 Requires at least: 5.6
 Tested up to: 7.2
-Stable tag: 1.9.4
+Stable tag: 1.9.5
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -137,6 +137,9 @@ Yes. It swaps the attachment ID in both _thumbnail_id (featured image) and _prod
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.9.5 =
+* Fix: Anchor Text Fixer no longer duplicates the first character and leaves a trailing character when the anchor text is wrapped in HTML tags such as `<b>` or `<strong>` (e.g. `<a href="..."><b>Potholes</b></a>`). The previous regex excluded characters immediately adjacent to tag boundaries, so "othole" was replaced while 'P' and 's' remained, producing "Ppothole repairs". The replacement now pads the inner content to uniformly match every text node regardless of surrounding tags.
 
 = 1.9.4 =
 * Fix: Anchor Text Fixer now correctly finds and updates links inside Elementor pages. Previously, the tool updated `post_content` (which Elementor ignores) but left `_elementor_data` unchanged, so the live page showed no change. The Elementor handler now JSON-decodes the meta value, walks the structure, applies the replacement on the actual HTML strings inside widget settings, and re-encodes. Links inside any Elementor widget (text editor, accordion, etc.) are now properly updated.
