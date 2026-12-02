@@ -3,7 +3,7 @@ Contributors: vishaldmexpert
 Tags: seo, schema, bulk-edit, meta, alt-text
 Requires at least: 5.6
 Tested up to: 7.2
-Stable tag: 1.9.5
+Stable tag: 1.9.6
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -137,6 +137,9 @@ Yes. It swaps the attachment ID in both _thumbnail_id (featured image) and _prod
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 1.9.6 =
+* Fix: Find & Replace now correctly updates Elementor heading widget titles. Previously, the plugin searched for the full rendered `<h1 class="elementor-heading-title ...">` HTML which is never stored in `_elementor_data` — causing all heading rows to skip. The handler now does a structured two-pass search: first it walks the decoded JSON and replaces only within heading widgets' `settings.title` fields (preventing body-text spillover); if no heading match is found, it falls back to the existing raw JSON string replacement for other widget types.
 
 = 1.9.5 =
 * Fix: Anchor Text Fixer no longer duplicates the first character and leaves a trailing character when the anchor text is wrapped in HTML tags such as `<b>` or `<strong>` (e.g. `<a href="..."><b>Potholes</b></a>`). The previous regex excluded characters immediately adjacent to tag boundaries, so "othole" was replaced while 'P' and 's' remained, producing "Ppothole repairs". The replacement now pads the inner content to uniformly match every text node regardless of surrounding tags.
