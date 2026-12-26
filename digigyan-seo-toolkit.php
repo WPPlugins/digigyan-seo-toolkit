@@ -3,7 +3,7 @@
  * Plugin Name: Digigyan SEO Toolkit
  * Plugin URI:  https://wordpress.org/plugins/digigyan-seo-toolkit/
  * Description: Eleven SEO and content tools in one tabbed admin page: bulk-edit meta, alt text, links, anchor text, H1s, canonicals, schema, find & replace, media replace, performance (minify, browser caching, GZIP), and blog optimization via DOCX upload.
- * Version:     1.9.6
+ * Version:     2.0.0
  * Author:      vishaldmexpert
  * Author URI:  https://profiles.wordpress.org/vishaldmexpert/
  * Text Domain: digigyan-seo-toolkit
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in sync with the "Version:" header above — bump both together on every release.
-define( 'SEOBULKKIT_VERSION', '1.9.6' );
+define( 'SEOBULKKIT_VERSION', '2.0.0' );
 
 /* ============================================================
  * ACTIVATION — record install time for review nudge
@@ -7018,6 +7018,12 @@ function seobulkkit_fnr_build_find_pattern( $find ) {
 	// different (or no) formatting is a deliberate, honored instruction to
 	// change it.
 	$preserve_format = ! preg_match( '/<(strong|b|em|i)\b/i', $find );
+	// Plain text (no HTML tags at all): skip the format-preservation regex entirely.
+	// The backreference in (?:<\/\1>)? becomes unset when no strong/b/em/i matched,
+	// causing preg_replace_callback to return NULL and silently drop all changes.
+	if ( $preserve_format && ! preg_match( '/<[a-z]/i', $find ) ) {
+		$preserve_format = false;
+	}
 	if ( $preserve_format ) {
 		$pattern = '(?:<(strong|b|em|i)>)?' . $pattern . '(?:<\/\1>)?';
 	}
@@ -7115,11 +7121,22 @@ function seobulkkit_fnr_walk_heading_titles( &$node, $find, $replace, $case_sens
 	}
 	if ( isset( $node['widgetType'] ) && 'heading' === $node['widgetType']
 		 && isset( $node['settings']['title'] ) ) {
+		// Only update H1 heading widgets — H2/H3 heading widgets are skipped
+		// to prevent partial-word matches in longer subheading titles.
+		$h = isset( $node['settings']['header_size'] ) ? $node['settings']['header_size'] : 'h2';
+		if ( 'h1' !== $h ) {
+			return;
+		}
 		$title = $node['settings']['title'];
 		$c     = 0;
-		$new   = $case_sensitive
-			? str_replace( $find, $replace, $title, $c )
-			: str_ireplace( $find, $replace, $title, $c );
+		if ( $case_sensitive ) {
+			$new = str_replace( $find, $replace, $title, $c );
+		} else {
+			$new = str_ireplace( $find, $replace, $title );
+			if ( $new !== $title ) {
+				$c = substr_count( strtolower( $title ), strtolower( $find ) );
+			}
+		}
 		if ( $c > 0 ) {
 			$node['settings']['title'] = $new;
 			$changed                  += $c;
@@ -9916,28 +9933,36 @@ define( 'SEOBULKKIT_H1_DEFAULT_BATCH', 5 );
  * site-wide CSS rule: h2.sbk-h1-visual { font-size: [your H1 size]; }
  * Returns array( 'content' => string, 'changed' => int ).
  */
-function seobulkkit_h1_fix_multiple( $html, $target_tag = 'h2' ) {
+function seobulkkit_h1_fix_multiple( $html, $target_tag = 'h2', $h1_text = '' ) {
 	$target_tag = ( $target_tag === 'p' ) ? 'p' : 'h2';
 	$found      = 0;
 	$changed    = 0;
+	$needle     = $h1_text !== '' ? strtolower( trim( html_entity_decode( $h1_text, ENT_QUOTES, 'UTF-8' ) ) ) : '';
 	$result     = preg_replace_callback(
 		'/<h1(\b[^>]*)>([\s\S]*?)<\/h1>/i',
-		function ( $m ) use ( &$found, &$changed, $target_tag ) {
+		function ( $m ) use ( &$found, &$changed, $target_tag, $needle ) {
 			$found++;
-			if ( $found === 1 ) {
-				return $m[0]; // keep the first H1 intact
+			// When a specific H1 text is given, convert only the matching H1.
+			if ( $needle !== '' ) {
+				$inner = strtolower( trim( html_entity_decode( wp_strip_all_tags( $m[2] ), ENT_QUOTES, 'UTF-8' ) ) );
+				if ( $inner !== $needle ) {
+					return $m[0]; // not the target heading — leave unchanged
+				}
+			} else {
+				// No text given: keep the first H1, convert the rest.
+				if ( $found === 1 ) {
+					return $m[0];
+				}
 			}
 			$changed++;
 			$attrs = $m[1];
 			if ( $target_tag === 'h2' ) {
-				// Inject helper class alongside any existing classes.
 				if ( preg_match( '/\bclass=["\']([^"\']*)["\']/', $attrs ) ) {
 					$attrs = preg_replace( '/(\bclass=["\'])([^"\']*)(["\'])/', '$1$2 sbk-h1-visual$3', $attrs, 1 );
 				} else {
 					$attrs .= ' class="sbk-h1-visual"';
 				}
 			}
-			// All inline styles and other attributes are preserved in $attrs for both targets.
 			return '<' . $target_tag . $attrs . '>' . $m[2] . '</' . $target_tag . '>';
 		},
 		$html
@@ -10129,23 +10154,33 @@ function seobulkkit_h1_walk_elementor_stateless( &$elements, $action, $h1_text, 
 
 			if ( $action === 'fix-multiple' ) {
 				if ( $tag === 'h1' ) {
-					if ( ! $first_h1_seen ) {
-						$first_h1_seen = true;
+					if ( $h1_text !== '' ) {
+						// Specific heading identified by text — match by stripped title.
+						$widget_text = isset( $el['settings']['title'] ) ? wp_strip_all_tags( html_entity_decode( $el['settings']['title'], ENT_QUOTES, 'UTF-8' ) ) : '';
+						$needle      = html_entity_decode( $h1_text, ENT_QUOTES, 'UTF-8' );
+						if ( strtolower( trim( $widget_text ) ) === strtolower( trim( $needle ) ) ) {
+							$el['settings']['header_size'] = $target_tag; // 'h2' or 'p'
+							if ( $target_tag === 'h2' ) {
+								$existing_classes = isset( $el['settings']['_css_classes'] ) ? trim( $el['settings']['_css_classes'] ) : '';
+								if ( strpos( $existing_classes, 'sbk-h1-visual' ) === false ) {
+									$el['settings']['_css_classes'] = trim( $existing_classes . ' sbk-h1-visual' );
+								}
+							}
+							$changed++;
+						}
 					} else {
-						if ( $target_tag === 'h2' ) {
-							// Change semantic tag to H2 and add visual-preservation class.
+						// No specific text: skip the first H1, convert all subsequent ones.
+						if ( ! $first_h1_seen ) {
+							$first_h1_seen = true;
+						} elseif ( $target_tag === 'h2' ) {
 							$el['settings']['header_size'] = 'h2';
 							$existing_classes              = isset( $el['settings']['_css_classes'] ) ? trim( $el['settings']['_css_classes'] ) : '';
 							if ( strpos( $existing_classes, 'sbk-h1-visual' ) === false ) {
 								$el['settings']['_css_classes'] = trim( $existing_classes . ' sbk-h1-visual' );
 							}
 							$changed++;
-						} else {
-							// target_tag === 'p': Elementor heading widgets cannot render <p>.
-							// Mark as skipped — the caller surfaces this in the report.
-							// We do NOT increment $changed here so the caller knows Elementor
-							// had headings that need manual attention.
 						}
+						// target_tag === 'p' with no h1_text: caller flags for manual review.
 					}
 				}
 			} elseif ( $action === 'to-paragraph' ) {
@@ -10190,7 +10225,7 @@ function seobulkkit_h1_apply_to_post( $post_id, $action, $h1_text, $target_tag =
 	$content_changed = 0;
 
 	if ( $action === 'fix-multiple' ) {
-		$r               = seobulkkit_h1_fix_multiple( $content, $target_tag );
+		$r               = seobulkkit_h1_fix_multiple( $content, $target_tag, $h1_text );
 		$content         = $r['content'];
 		$content_changed = $r['changed'];
 	} elseif ( $action === 'add-h1' ) {
@@ -10228,7 +10263,7 @@ function seobulkkit_h1_apply_to_post( $post_id, $action, $h1_text, $target_tag =
 	$elementor_skipped = false;
 
 	$needs_elementor_p = ( $action === 'to-paragraph' ) ||
-	                     ( $action === 'fix-multiple' && $target_tag === 'p' );
+	                     ( $action === 'fix-multiple' && $target_tag === 'p' && $h1_text === '' );
 
 	if ( $needs_elementor_p ) {
 		// Cannot convert Elementor heading widget to <p>. Check if the page has

@@ -2,8 +2,8 @@
 Contributors: vishaldmexpert
 Tags: seo, schema, bulk-edit, meta, alt-text
 Requires at least: 5.6
-Tested up to: 7.2
-Stable tag: 1.9.6
+Tested up to: 7.3
+Stable tag: 2.0.0
 Requires PHP: 7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -137,6 +137,18 @@ Yes. It swaps the attachment ID in both _thumbnail_id (featured image) and _prod
 3. Link Replace tab — replace or remove broken links via CSV, site-wide or per page.
 
 == Changelog ==
+
+= 2.0.0 =
+* Fix: Find & Replace now correctly handles plain-text find strings (shortcodes, bare text) that contain no HTML. Previously, the format-preservation regex path used an unset backreference when no bold/italic wrapper was found in the content, causing `preg_replace_callback` to silently return NULL and skip every row.
+
+= 1.9.9 =
+* Fix: Removed Elementor text-editor widget scanning from the `fix-multiple` walker — scanning large widget content with a regex caused PHP timeouts (HTTP 500) on complex Elementor pages even when no H1 was present. Post-content and Elementor heading-widget matching are unaffected.
+
+= 1.9.8 =
+* Fix: H1 Fixer `fix-multiple` action now matches by specific H1 text (column 3) in `post_content` — previously a text-matched H1 that was the only/first heading on a page was left unchanged. Elementor heading widgets already supported text matching from v1.9.7.
+
+= 1.9.7 =
+* Fix: H1 Fixer `fix-multiple` action now supports Elementor heading widgets when a specific H1 Text is provided in column 3. The heading widget is matched by its stripped title text and its `header_size` is changed to `h2` or `p` as specified. Previously all Elementor rows skipped with "heading pattern not found".
 
 = 1.9.6 =
 * Fix: Find & Replace now correctly updates Elementor heading widget titles. Previously, the plugin searched for the full rendered `<h1 class="elementor-heading-title ...">` HTML which is never stored in `_elementor_data` — causing all heading rows to skip. The handler now does a structured two-pass search: first it walks the decoded JSON and replaces only within heading widgets' `settings.title` fields (preventing body-text spillover); if no heading match is found, it falls back to the existing raw JSON string replacement for other widget types.
